@@ -315,7 +315,7 @@ export function resort(game,input,hero,shadow,sonic){
       <div class="picture">${poster(id)}<small hidden data-count="${id}"></small></div>
       <div class="tile-info"><strong>${title}</strong><span>${desc}</span></div></button>
       ${id==='cup'?'<span class="chain-chip">FHE</span>':`<button class="walk-here" data-walk="${id}" title="Walk to ${title}" aria-label="Walk to ${title}">${icon(Footprints)}</button>`}</article>`
-    }).join('')}</section><div class="bay-note">${icon(Footprints)} Select a game to sit down, or tap its footprints to walk there.</div>`
+    }).join('')}</section><div class="bay-note">${icon(Footprints)} Select a game to sit down, or tap its footprints to walk there.</div><div class="bay-notice">This project is not audited, endorsed or operated by Zama. Use at your own risk.</div>`
     content.onclick=e=>{
        const {play:id,walk}=e.target.closest('button')?.dataset||{}
        if(id)play(id)

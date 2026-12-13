@@ -129,6 +129,7 @@ export default function mount(root,api){
     </details>
    </div>
    <div class="mc-disclaimer">Seven games share one encrypted balance. Test chips have no cash value. Eligible Privy wallets play with sponsored gas on Sepolia.</div>
+   <div class="mc-notice">This project is not audited, endorsed or operated by Zama. Use at your own risk.</div>
    <dialog class="mc-consent" aria-labelledby="mc-consent-title">
      <span>${icon(ShieldCheck)} PRIVY · ETHEREUM SEPOLIA</span>
      <h2 id="mc-consent-title">Enable gasless play?</h2>

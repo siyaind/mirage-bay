@@ -2,6 +2,8 @@
 
 Explore the 3D resort as a guest, verify a signed race result or connect a Privy wallet to play. All seven games share one Zama-encrypted chip balance on Ethereum Sepolia. Each wallet starts with **10,000 free test chips** on the shared contract. Chips have no cash value. There are no deposits, purchases, transfers, exchanges or withdrawals.
 
+> This project is not audited, endorsed or operated by Zama. Use at your own risk.
+
 ## Play on Sepolia
 
 1. **Choose a game.** Press **G** or tap the games menu. Select the footprints to walk to a game or its illustration to open it. Near a table, press **E** or tap the prompt. The map and lounge open the same games.

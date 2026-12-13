@@ -30,6 +30,7 @@ export function hud(game,input,sonic){
    <section id="guide"><div id="keys">${commands.map(([a,b])=>`<div><span>${a}</span><span>${b}</span></div>`).join('')}</div>
    <div id="touchHelp"><p>Use the left stick to walk. Drag the scene to look around, or tap the ground to walk there.</p><p>Use the arrows on the right to toggle sprint and jump. Tap the camera to change the view.</p></div>
    <p>Pick a destination on the minimap to walk there automatically. Move manually to take over.</p>
+   <p>This project is not audited, endorsed or operated by Zama. Use at your own risk.</p>
    <div id="options"><button id="reset">${icon(RotateCcw)} Back to plaza</button><button id="find">${icon(MapIcon)} District map</button></div></section>
  </dialog>`
  const panel=el('panel'),canvas=el('view'),route=el('route'),knob=el('stick').firstElementChild
