@@ -11,6 +11,7 @@ import derby from './derby.js'
 import {advanceCircuit,afterPlay,clubAction,clubView,tournamentTick,interval} from './progression.js'
 
 const games={blackjack,poker,slots,roulette,baccarat,craps,derby}
+const venues=new Set(['','derby','slots','roulette','craps','baccarat','poker','blackjack','cup'])
 const coordinate=(v,min,max)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:0))
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const saveMaps=(k,v)=>v instanceof Map?{__pairs:[...v]}:v instanceof Set?{__set:[...v]}:v
@@ -37,15 +38,19 @@ function identity(s,a,now){
  return {id:hash(wallet?'wallet:'+wallet:'guest:'+a.token).slice(0,32),wallet,secret,resume}
 }
 
-function enter(players,s,auth,now){
+function enter(players,s,auth,now,socialOnly){
  const {id,wallet,secret,resume}=auth
- const p=players.get(id)||{id,name:'Guest '+id.slice(0,4).toUpperCase(),wallet,avatar:0,game:'',chips:10000,activity:[],tables:{},pos:[0,0,21.5,3.14]}
+ const p=players.get(id)||{id,name:'Guest '+id.slice(0,4).toUpperCase(),wallet,avatar:0,pos:[0,0,21.5,3.14]}
  if(resume&&(!p.session||p.expires<=now||!timingSafeEqual(Buffer.from(p.session),Buffer.from(resume))))throw Error(expired)
  if(secret){
    p.session=hash(secret)
    p.expires=now+24*hour
  }
  if(!players.has(id)&&players.size>=20000)throw Error('The resort is full.')
+ if(socialOnly)p.venue=''
+ else {
+   p.game??='';p.chips??=10000;p.activity??=[];p.tables??={}
+ }
  p.sid=s.sid;p.left=0;p.seen=now
  players.set(id,p)
  return p
@@ -53,7 +58,7 @@ function enter(players,s,auth,now){
 
 // Each transaction runs in a private copy until it wins the shared revision.
 // Sockets, credentials and generated bearer tokens never go into the state.
-function transaction(state,peers,events,now,distributed){
+function transaction(state,peers,events,now,distributed,socialOnly){
  const {players,rooms}=state
  const ranking={}
  const assignments=new Map(), replies=[], archived=[]
@@ -68,10 +73,14 @@ function transaction(state,peers,events,now,distributed){
      take:(n,p=me)=>record(n,p,false),pay:(n,p=me)=>record(n,p,true)}
  }
  const exit=p=>{
+   if(socialOnly){p.venue='';return}
    if(p?.game){games[p.game].leave?.(context(p));p.game=''}
  }
  const drop=p=>{if(p){p.left=now;p.sid=null}}
  const snapshot=p=>{
+   // Only public profile fields and the owner's verified address may leave
+   // the social server, including on errors or restoration of a legacy row.
+   if(socialOnly)return {me:{id:p.id,name:p.name,avatar:p.avatar,outfit:p.outfit||0,wallet:p.wallet,game:p.venue},view:null}
    const view=p.game?games[p.game].view(context(p)):null
    const me={id:p.id,name:p.name,chips:p.chips,game:p.game,avatar:p.avatar,activity:p.activity,wallet:p.wallet,
      outfit:p.outfit||0,progress:clubView(state,p,ranking)}
@@ -82,25 +91,25 @@ function transaction(state,peers,events,now,distributed){
    if(p?.sid===s.sid)return p
  }
 
- // Settle existing wagers before archiving disconnected players. No idle
- // worker is needed: the first active visitor also advances overdue rounds.
  for(const p of players.values()){
    if(!p.left&&now-p.seen>40000){p.left=p.seen+40000;p.sid=null}
  }
- // If the last observer disconnected, resolve overdue server-timed games
- // that actually finished within the previous circuit before awarding it.
- const deadline=state.circuit&&(state.circuit.id+1)*interval
- if(deadline&&deadline<=now){
+ // Ticks, views and exits can all settle pending wagers. Keep the old
+ // simulator entirely dormant in the live world, even after a restart.
+ if(!socialOnly){
+   const deadline=state.circuit&&(state.circuit.id+1)*interval
+   if(deadline&&deadline<=now){
+     tournamentTick(state,()=>{
+       if(rooms.roulette.round+openMs+spinMs<deadline)roulette.tick(context(null,'roulette'))
+       if(rooms.derby.end<deadline)derby.tick(context(null,'derby'))
+     })
+   }
+   advanceCircuit(state,now)
    tournamentTick(state,()=>{
-     if(rooms.roulette.round+openMs+spinMs<deadline)roulette.tick(context(null,'roulette'))
-     if(rooms.derby.end<deadline)derby.tick(context(null,'derby'))
+     for(const [key,game] of Object.entries(games))game.tick?.(context(null,key))
    })
+   for(const p of players.values())if(p.left&&p.game&&now-p.left>45000)exit(p)
  }
- advanceCircuit(state,now)
- tournamentTick(state,()=>{
-   for(const [key,game] of Object.entries(games))game.tick?.(context(null,key))
- })
- for(const p of players.values())if(p.left&&p.game&&now-p.left>45000)exit(p)
 
  for(const {s,a,auth,closed} of events){
    const seq=Number.isSafeInteger(a?.seq)?a.seq:0
@@ -108,15 +117,21 @@ function transaction(state,peers,events,now,distributed){
    if(closed){drop(p);continue}
    try{
      if(auth){
-       const next=enter(players,s,auth,now)
+       const next=enter(players,s,auth,now,socialOnly)
        if(p&&p!==next){exit(p);drop(p);delete p.session;delete p.expires}
        p=next;assignments.set(s,p.id)
      }else if(!p)continue
-     else if(a.kind==='tournament'||a.kind==='outfit')clubAction(state,p,a,now)
      else if(a.kind==='profile'){
        if(typeof a.name==='string')p.name=a.name.normalize('NFKC').replace(/[^\p{L}\p{N} _.-]/gu,'').trim().slice(0,16)||p.name
        if(Number.isInteger(a.avatar)&&a.avatar>=0&&a.avatar<9)p.avatar=a.avatar
-     }else if(a.kind==='join'){
+     }else if(a.kind==='emote'){
+       if([1,2,3,4].includes(a.emote)){p.emote=a.emote;p.until=now+3200}
+     }else if(socialOnly){
+       if(a.kind!=='venue')throw Error('Use the encrypted vault to play. This room only shares presence.')
+       if(!venues.has(a.id))throw Error('Unknown venue.')
+       p.venue=a.id
+     }else if(a.kind==='tournament'||a.kind==='outfit')clubAction(state,p,a,now)
+     else if(a.kind==='join'){
        if(typeof a.id!=='string'||!Object.hasOwn(games,a.id))throw Error('Unknown table.')
        if(p.game!==a.id){exit(p);p.game=a.id}
      }else if(a.kind==='leave')exit(p)
@@ -127,8 +142,6 @@ function transaction(state,peers,events,now,distributed){
        if(!p.game||a.id!==p.game)throw Error('Reopen your table first.')
        games[p.game].act(context(p),a.action)
        afterPlay(state,p,a.action)
-     }else if(a.kind==='emote'){
-       if([1,2,3,4].includes(a.emote)){p.emote=a.emote;p.until=now+3200}
      }else continue
      ranking.entries=null
      const token=auth?.secret?{resume:auth.secret,sessionExpires:p.expires}:{}
@@ -139,7 +152,7 @@ function transaction(state,peers,events,now,distributed){
    }
  }
  for(const p of players.values()){
-   if(distributed&&p.left&&now-p.left>120000&&!p.game&&!p.club?.contest){
+   if(distributed&&p.left&&now-p.left>120000&&(socialOnly||(!p.game&&!p.club?.contest))){
      archived.push('p:'+p.id,encode(p));players.delete(p.id)
    }
  }
@@ -151,11 +164,11 @@ function transaction(state,peers,events,now,distributed){
    if(s.pos)p.pos=s.pos
    local.push({s,p,body:snapshot(p)})
  }
- const track=derby.world(context(null,'derby'))
+ const track=socialOnly?null:derby.world(context(null,'derby'))
  return {assignments,replies,local,archived,track}
 }
 
-export function resort(file,store=null){
+export function resort(file,store=null,{socialOnly=false}={}){
  let world=decode(file&&existsSync(file)?readFileSync(file,'utf8'):null)
  const peers=new Set(),pending=[]
  let lastSave=0,version='-',data='',timer=null,busy=false,stopped=false
@@ -185,10 +198,10 @@ export function resort(file,store=null){
    }
  }
  function roster(force=false){
-   if(!track)return
+   if(!socialOnly&&!track)return
    const now=Date.now()
    const positions=new Map([...peers].filter(s=>s.id&&s.pos).map(s=>[s.sid,s.pos]))
-   const people=live().map(p=>({id:p.id,name:p.name,avatar:p.avatar,...(p.outfit?{outfit:p.outfit}:{}),game:p.game,pos:positions.get(p.sid)||p.pos,emote:p.until>now?p.emote:0}))
+   const people=live().map(p=>({id:p.id,name:p.name,avatar:p.avatar,...(p.outfit?{outfit:p.outfit}:{}),game:socialOnly?p.venue||'':p.game,pos:positions.get(p.sid)||p.pos,emote:p.until>now?p.emote:0}))
    const key=JSON.stringify([people,track])
    if(force||key!==lastPeople||now-lastUpdate>=1000){
      const msg=JSON.stringify({kind:'world',now,people,track})
@@ -214,7 +227,7 @@ export function resort(file,store=null){
  }
  function runLocal(){
    const events=pending.splice(0)
-   const result=transaction(world,peers,events,Date.now(),false)
+   const result=transaction(world,peers,events,Date.now(),false,socialOnly)
    if(events.length||Date.now()-lastSave>1800)save()
    commit(world,result)
  }
@@ -234,7 +247,7 @@ export function resort(file,store=null){
            if(cold)next.players.set(auth.id,JSON.parse(cold,loadMaps))
          }
        }
-       const result=transaction(next,connected,events,Date.now(),true)
+       const result=transaction(next,connected,events,Date.now(),true,socialOnly)
        const candidate=encode(next)
        // No write for a read-only tick. Polling just the revision avoids
        // re-downloading hidden decks on every movement frame.
@@ -278,7 +291,7 @@ export function resort(file,store=null){
    }
    const remote=live().length>peers.size
    const race=track&&now>=track.end-3000&&now<track.end+600
-   const active=[...peers].some(s=>world.players.get(s.id)?.game)
+   const active=!socialOnly&&[...peers].some(s=>world.players.get(s.id)?.game)
    const period=race?100:!store?212:remote?265:active?380:1100
    if(!busy&&now-lastGame>=period&&(peers.size||!store)){
      if(store)void runShared()

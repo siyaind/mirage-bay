@@ -18,7 +18,7 @@ export function renderPoker(host,ctx){
  const me=(p===2||p===5?'A':'B')===seat
  const hand=plain?.poker
  const rank=hand?.card,held=rank!=null
- const ready=!!s&&!busy
+ const ready=!!s&&!busy&&ctx.canPlay!==false
  const key=[p,h?.id,s?.waiting,!!left,seat,local,busy,rank,hand?.outcome,hand?.payout,plain?.balance,ready].join('/')
  if(host.childNodes.length&&host.dataset.render===key){
     const clock=host.querySelector('[data-vtime]')
@@ -44,7 +44,7 @@ export function renderPoker(host,ctx){
     }else{
       status=me?(p===2?'You open':stage[p]):'Opponent’s turn'
       hint=!held?'View your rank privately. Your opponent’s card stays hidden.':me?(opening?'Check to pass the action or bet 50 more.':'Call to compare cards or fold and lose the ante.'):'Your rank is visible only here. Watch the table for the next move.'
-      if(!held)buttons=show('decrypt',icon(Eye)+(local?'Show my card':'Decrypt my card'),!ready,'vc-bright')
+      if(!held)buttons=show('decrypt',icon(Eye)+(local?'Show my card':'Decrypt my card'),!!busy,'vc-bright')
       else if(me)buttons=opening?show('pokerMove0','Check',!ready)+show('pokerMove1','Bet 50',!ready,'vc-bright'):show('pokerMove3','Fold',!ready)+show('pokerMove2','Call 50',!ready,'vc-bright')
     }
  }else{
@@ -55,7 +55,7 @@ export function renderPoker(host,ctx){
        buttons=join
     }else{
        hint='Reveal your private payout. Your opponent’s card stays face down.'
-       buttons=show('decrypt',icon(Flag)+'Reveal receipt',!ready,'vc-bright')
+       buttons=show('decrypt',icon(Flag)+'Reveal receipt',!!busy,'vc-bright')
     }
  }
  host.innerHTML=`<div class="vc-cipher">

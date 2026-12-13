@@ -32,6 +32,7 @@ function scenario({ready=true,present=true,linked=true,sponsored=false,tee=true,
                    send=async()=>({hash})}={}){
   const events=[]
   const transactions=[]
+  const clock={now:1800000000000}
   const address='0x'+'f'.repeat(40)
   const chain={id:'0xaa36a7',accounts:[address]}
   const provider={request:async({method})=>{
@@ -80,6 +81,7 @@ function scenario({ready=true,present=true,linked=true,sponsored=false,tee=true,
       }}),
       useSignTypedData:()=>({signTypedData:async(data,options)=>{
          assert.equal(options.address,address)
+         assert.equal(options.uiOptions.showWalletUIs,true)
          assert.equal(data.primaryType,'UserDecryptRequestVerification')
          return {signature:'signed permit'}
       }}),
@@ -100,11 +102,12 @@ function scenario({ready=true,present=true,linked=true,sponsored=false,tee=true,
   const listeners={},frame={}
   const addEventListener=(type,handler)=>{listeners[type]=handler}
   const app={window:{addEventListener,crossOriginIsolated:isolated},require:id=>mods[id],setTimeout,clearTimeout,
+    Date:{now:()=>clock.now},
     location:{origin:'https://example.test'},__PRIVY_GAME__:{address:cup,abi},__PRIVY_SPONSOR__:sponsored,
     document:{addEventListener,querySelector:()=>missingFrame?null:{contentWindow:frame},createElement:()=>({}),body:{append(){}}}}
   vm.runInNewContext(code,app)
   return {
-    auth,events,provider,address,transactions,chain,wallet,wallets,modal,client:app.window.bayAuth,listeners,frame,
+    auth,events,provider,address,transactions,clock,chain,wallet,wallets,modal,client:app.window.bayAuth,listeners,frame,
     reconnect:wallet=>connectHandlers.onSuccess({wallet}),
     refresh:()=>bridge(),cancel:()=>loginHandlers.onError('exited_auth_flow'),
     success:loginAccount=>{auth.authenticated=true;bridge();loginHandlers.onComplete({loginAccount})}
@@ -240,15 +243,29 @@ test('restores a walletless account by explicitly requesting creation once',asyn
 test('sponsorship needs an opted-in app and a linked, signable embedded TEE wallet',async()=>{
   for(const options of [{},{sponsored:true,tee:false},{sponsored:true,external:true}]){
     const {client}=scenario(options)
-    assert.equal((await client.connect()).sponsor,undefined)
+    const pair=await client.connect()
+    assert.equal(pair.requiresSponsor,!!options.sponsored)
+    assert.equal(pair.sponsor,undefined)
   }
+  const legacy=scenario({sponsored:true,tee:false})
+  legacy.wallets.wallets=[]
+  const native=await legacy.client.connect()
+  assert.equal(native.requiresSponsor,true)
+  assert.equal(native.sponsor,undefined)
+  assert.equal(native.native.play,undefined)
   const locked=scenario({sponsored:true})
   locked.wallet.userCanSign=false
   await assert.rejects(locked.client.connect(),/No signable wallet/)
 })
-test('each approved call requests sponsored gas from the proof-bound Sepolia EOA with confirmation',async()=>{
-  const {client,address,transactions}=scenario({sponsored:true})
-  const {sponsor}=await client.connect()
+test('only approved gasless game actions suppress the embedded wallet UI',async()=>{
+  const {client,address,transactions,clock}=scenario({sponsored:true})
+  const {sponsor,requiresSponsor}=await client.connect()
+  assert.equal(requiresSponsor,true)
+  assert.deepEqual({...sponsor.info()},{active:false,remaining:0,expires:0})
+  await assert.rejects(sponsor(request('pokerJoin')),/Approve/)
+  assert.equal(transactions.length,0)
+  const expires=clock.now+30*60*1000
+  assert.deepEqual({...sponsor.begin()},{active:true,remaining:20,expires})
   const calls=[
     request('enter',[123n,hash,hash,'0xaaaa']), request('settle',[123n,address]),
     request('spin',[hash,'0xabcd']), request('topUp'), request('pokerJoin'),
@@ -260,57 +277,171 @@ test('each approved call requests sponsored gas from the proof-bound Sepolia EOA
     assert.deepEqual({...tx},{chainId:11155111,from:address,to:cup,data:call.data,value:0n})
     assert.equal(options.address,address)
     assert.equal(options.sponsor,true)
-    assert.equal(options.uiOptions.showWalletUIs,true)
-    assert.equal(options.uiOptions.isCancellable,true)
+    assert.equal(options.uiOptions.showWalletUIs,false)
+    assert.deepEqual({...sponsor.info()},{active:true,remaining:20-transactions.length,expires})
   }
   assert.equal(transactions.length,calls.length)
+  sponsor.end()
+  await assert.rejects(sponsor(calls[0]),/Approve/)
+  assert.equal(transactions.length,calls.length)
+})
+test('approvals expire by time or quota and a repeated click cannot extend them',async()=>{
+  const {client,clock,transactions}=scenario({sponsored:true})
+  const {sponsor}=await client.connect()
+  const call=request('pokerJoin')
+  const issued=sponsor.begin()
+  clock.now=issued.expires-1
+  await sponsor(call)
+  const snapshot=sponsor.info()
+  snapshot.remaining=999
+  assert.deepEqual({...sponsor.begin()},{active:true,remaining:19,expires:issued.expires})
+  clock.now++
+  await assert.rejects(sponsor(call),/Approve/)
+  assert.deepEqual({...sponsor.info()},{active:false,remaining:0,expires:0})
+  sponsor.begin()
+  for(let i=0;i<20;i++)await sponsor(call)
+  await assert.rejects(sponsor(call),/Approve/)
+  assert.deepEqual({...sponsor.info()},{active:false,remaining:0,expires:0})
+  assert.equal(transactions.length,21)
+})
+test('only one connected pair can use an approval and it ends on page exit',async()=>{
+  const {client,transactions,listeners}=scenario({sponsored:true})
+  const a=(await client.connect()).sponsor
+  const b=(await client.connect()).sponsor
+  a.begin()
+  assert.equal(b.info().active,false)
+  b.begin()
+  await assert.rejects(a(request('pokerJoin')),/Approve/)
+  a.end()
+  assert.equal(await b(request('pokerJoin')),hash)
+  listeners.pagehide({persisted:true})
+  assert.equal(b.info().active,false)
+  await assert.rejects(b(request('pokerJoin')),/Approve/)
+  assert.equal(transactions.length,1)
 })
 test('rejects another target, value transfers, unknown calldata and third-party settlement',async()=>{
   const {client,transactions}=scenario({sponsored:true})
   const {sponsor}=await client.connect()
   const valid=request('pokerJoin')
   const invalid=[{...valid,to:hash.slice(0,42)}, {...valid,value:1n}, {to:cup,data:'0xdeadbeef'},
-    {to:cup,data:valid.data+'0'.repeat(64)}, request('settle',[123n,cup]),{data:valid.data}]
-  for(const bad of invalid)await assert.rejects(sponsor(bad),/action/)
+    {to:cup,data:valid.data+'0'.repeat(64)}, request('settle',[123n,cup]),{data:valid.data},
+    request('quick',[4,hash,hash,'0xabcd']),request('pokerMove',[1n,4]),request('spin',[hash,'0x']),
+    {...valid,chainId:1},{...valid,from:cup},{...valid,sponsor:false},null]
+  for(const bad of invalid){
+    sponsor.begin()
+    await assert.rejects(sponsor(bad),/action/)
+    assert.equal(sponsor.info().active,false)
+  }
   assert.equal(transactions.length,0)
 })
 test('rechecks signer, chain, authorization and sign-out before sending',async()=>{
   const {client,chain,address,wallet,transactions}=scenario({sponsored:true})
   const {sponsor}=await client.connect()
   const call=request('topUp')
+  sponsor.begin()
   chain.accounts=[cup]
   await assert.rejects(sponsor(call),/Reconnect/)
+  assert.equal(sponsor.info().active,false)
   chain.accounts=[address]
+  sponsor.begin()
   chain.id='0x1'
   await assert.rejects(sponsor(call),/Reconnect/)
   chain.id='0xaa36a7'
+  sponsor.begin()
   wallet.userCanSign=false
   await assert.rejects(sponsor(call),/Reconnect/)
   wallet.userCanSign=true
+  sponsor.begin()
   await client.logout()
+  assert.equal(sponsor.info().active,false)
+  assert.throws(()=>sponsor.begin(),/Reconnect/)
   await assert.rejects(sponsor(call),/Reconnect/)
   assert.equal(transactions.length,0)
+})
+test('a lost wallet or account invalidates approval even if the same wallet reappears',async()=>{
+  for(const mutate of [
+    s=>{s.auth.authenticated=false},s=>{s.auth.user.id='another-user'},
+    s=>{s.auth.user.linkedAccounts=[]},s=>{s.wallet.id='another-wallet'},s=>{s.wallet.userCanSign=false}
+  ]){
+    const s=scenario({sponsored:true})
+    const {sponsor}=await s.client.connect()
+    sponsor.begin()
+    mutate(s)
+    s.refresh()
+    Object.assign(s.wallet,{userCanSign:true,id:'wallet-abc'})
+    s.auth.authenticated=true
+    s.auth.user={id:'player-a',linkedAccounts:[s.wallet]}
+    s.refresh()
+    assert.equal(sponsor.info().active,false)
+    await assert.rejects(sponsor(request('pokerJoin')),/Approve/)
+    assert.equal(s.transactions.length,0)
+  }
+})
+test('end, logout, provider failure and expiry while checking the wallet prevent a broadcast',async()=>{
+  for(const stop of ['end','logout','failure','expiry']){
+    const s=scenario({sponsored:true})
+    const {sponsor}=await s.client.connect()
+    const pending=Promise.withResolvers()
+    const requestWallet=s.provider.request
+    s.provider.request=opts=>opts.method==='eth_accounts'?pending.promise:requestWallet(opts)
+    sponsor.begin()
+    const send=sponsor(request('topUp'))
+    assert.throws(()=>sponsor.begin(),/current wallet request/)
+    if(stop==='end')sponsor.end()
+    if(stop==='logout')await s.client.logout()
+    if(stop==='expiry')s.clock.now+=30*60*1000
+    if(stop==='failure')pending.reject(Error('wallet offline'))
+    else pending.resolve([s.address])
+    await assert.rejects(send,/session ended|Reconnect|wallet offline/)
+    assert.equal(sponsor.info().active,false)
+    assert.equal(s.transactions.length,0)
+  }
 })
 test('a pending, cancelled or failed sponsorship never retries at the user’s expense',async()=>{
   let fail
   const {client,transactions}=scenario({sponsored:true,send:()=>new Promise((resolve,reject)=>{fail=reject})})
   const {sponsor}=await client.connect()
   const call=request('pokerJoin')
+  sponsor.begin()
   const first=sponsor(call)
   await assert.rejects(sponsor(call),/current wallet request/)
   await wait()
-  fail(Error('policy limit'))
-  await assert.rejects(first,/unconfirmed/)
+  fail(Error('sponsor policy denied'))
+  await assert.rejects(first,/unconfirmed.*gas sponsorship/)
+  assert.equal(sponsor.info().active,false)
   assert.equal(transactions.length,1)
+  sponsor.begin()
   const second=sponsor(call)
   await wait()
   fail(Object.assign(Error('User cancelled'),{code:4001}))
   await assert.rejects(second,e=>e.code===4001)
+  assert.equal(sponsor.info().active,false)
   assert.equal(transactions.length,2)
   assert.ok(transactions.every(t=>t.options.sponsor))
   const uncertain=scenario({sponsored:true,send:async()=>({hash:'0x123'})})
-  await assert.rejects((await uncertain.client.connect()).sponsor(call),/transaction hash/)
+  const malformed=(await uncertain.client.connect()).sponsor
+  malformed.begin()
+  await assert.rejects(malformed(call),/transaction hash/)
+  assert.equal(malformed.info().active,false)
   assert.equal(uncertain.transactions.length,1)
+})
+test('a sponsored native connection keeps login and viewing permits explicit',async()=>{
+  const s=scenario({sponsored:true})
+  s.wallets.wallets=[]
+  const pair=await s.client.connect()
+  assert.equal(pair.requiresSponsor,true)
+  assert.equal(pair.native.play,undefined)
+  const msg='Sign in to Mirage Bay at https://example.test\nThis connects your player profile. No transaction or token approval.\nNonce '+'a'.repeat(36)
+  const domain={name:'Decryption',chainId:11155111}
+  const types={UserDecryptRequestVerification:[]}
+  const permit={contractAddresses:[cup],durationDays:1}
+  pair.sponsor.begin()
+  assert.equal(await pair.provider.request({method:'personal_sign',params:[utils.stringToHex(msg),s.address]}),'signed message')
+  assert.equal(await pair.native.signTypedData(domain,types,permit),'signed permit')
+  assert.equal(pair.sponsor.info().remaining,20)
+  assert.equal(await pair.sponsor(request('topUp')),hash)
+  assert.equal(s.transactions[0].options.sponsor,true)
+  assert.equal(s.transactions[0].options.uiOptions.showWalletUIs,false)
 })
 
 test('a linked wallet works while other connectors are still starting',async()=>{

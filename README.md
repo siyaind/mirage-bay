@@ -1,29 +1,38 @@
 # Mirage Bay
 
-Walk from Palm Plaza into Aurora Casino, meet another player for heads-up poker, then head to the Royal Derby grandstand. The same 3D resort works with keyboard, mouse and touch. The Zama Lounge combines Midnight Derby, Cipher Poker, slots and four private side games in one Solidity contract.
+Explore the 3D resort as a guest, verify a signed race result or connect a Privy wallet to play. All seven games share one Zama-encrypted chip balance on Ethereum Sepolia. Each wallet starts with **10,000 free test chips** on the shared contract. Chips have no cash value. There are no deposits, purchases, transfers, exchanges or withdrawals.
 
-All chips are free test credits. There are no deposits, purchases, cash prizes, withdrawals or transfers between players.
+## Play on Sepolia
 
-## Start locally
+1. **Choose a game.** Press **G** or tap the games menu. Select the footprints to walk to a game or its illustration to open it. Near a table, press **E** or tap the prompt. The map and lounge open the same games.
+2. **Connect once.** Use **Connect wallet** and sign the gas-free profile message. Returning players should use the same account. A previous server game balance stays in its original profile. The contract uses only the wallet's encrypted balance.
+3. **Enable gasless play.** An eligible embedded wallet can approve a session in the game for up to **20 submissions or 30 minutes**, whichever comes first. Each move still needs a player action and Sepolia confirmation. Privy requests sponsorship for that move without a separate wallet confirmation. Sponsorship must be enabled by the app owner. A rejected request stops play without switching to player-paid gas.
+4. **Try Slots.** Choose a stake, spin and reveal the result. Approve the separate Zama viewing permit when asked. The browser reuses it in memory across games. Open another table to play with the updated balance. If fewer than 10 chips remain, use the private refill to reset to 10,000.
+5. **Play together.** Open Cipher Poker in two different eligible wallets or enter the same three-minute Midnight Derby. The invite link opens a public table or queue. It does not reserve a seat. The online panel shows who is visiting each venue. To wave, use an emote.
 
-Install Node.js 24 with npm and use a WebGL 2 browser. From the folder containing this README, run the following command.
+Gasless play uses Privy’s [native EVM sponsorship](https://docs.privy.io/wallets/gas-and-asset-management/gas/overview). The first sponsored action can upgrade the embedded account on Sepolia via EIP-7702. Ending an in-game session stops new submissions. It does not reverse an account upgrade or cancel transactions already sent. See [wallet eligibility and sponsor setup](auth/README.md#sponsored-play-on-ethereum-sepolia).
+
+## Run locally
+
+Use Node.js 24, npm and a WebGL 2 browser. Install from the repository root.
 
 ```sh
-npm run local
+npm ci
+npm run install:local
+npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000/) after the terminal prints `Mirage Cup playground ready`. The command installs dependencies from all three lockfiles, compiles the contract, builds the web app and starts the game with the local Zama simulation. Guest play and the simulation need no wallet, test ETH or hosted database.
+Open [localhost:3000](http://localhost:3000/). This starts the same social server and Sepolia game flow used for hosting. Allow the exact local origin in your development Privy app to sign in. For a wallet-free check, open the [Proof Center](http://localhost:3000/?play=cup&game=proof). Use Ctrl+C to stop. `npm run build` rewrites `dist/` and `npm start` serves an existing build.
 
-- For subsequent starts, use `npm run practice`. Stop the server with Ctrl+C. Port 3000 serves the game and the local mock uses loopback port 8547. Keep practice mode on a private development machine.
-- To work only on the resort, use `npm ci`, `npm ci --prefix auth` and `npm run dev`. This omits the local simulation. `npm run build` rewrites `dist/` and `npm start` serves an existing build.
-- The local server saves regular profiles and tables to `.bay-state.json` unless Redis is configured. The practice contract resets on each restart. Never commit local state, environment files, signing keys or Redis credentials.
+### Practice without a wallet
 
-## A first visit
+Use `npm run practice` after installation, or `npm run local` to install and start practice in one step. Wait for `Mirage Cup playground ready`. Open the [Zama Lounge](http://localhost:3000/?play=cup) and select **Try local simulation**. Pick a runner, choose 100 chips and enter a ticket. Use **Advance round**, **Settle ticket**, then **Watch the race**. Change camera angles during the replay. Switch to **Slots** and check the balance.
 
-1. **Walk to a game.** Press **G** and select the footprints beside Royal Derby to walk to the track. Choose the illustration to sit down immediately. Near a table, press **E** or tap the prompt.
-2. **Play with a friend.** Open [Poker](http://localhost:3000/?play=poker) in a normal window and a private window for two distinct guests on the same computer. Both players can join the live queue. The game also offers a bot. Two tabs in the same browser profile share a guest, and the newest connection takes over.
-3. **Meet in the resort.** The online panel shows the roster. Choose a name and one of nine avatars from the chip panel. Use an emote to wave. The invite button copies the current game link. It opens a public queue or shared venue, with no reserved seats. A localhost link only works on the machine running the game.
-4. **Try the contract.** Open the [Zama Lounge](http://localhost:3000/?play=cup) and select **Try local simulation**. Pick a runner, choose 100 chips and enter a ticket. Use **Advance round**, **Settle ticket**, then **Watch the race**. Choose **Reveal result** for an instant receipt. Switch the camera during the 3D replay. Return to your ticket and try **Slots** to see both games use the same balance. Advancing the mock clock affects everyone on this local server.
+Practice runs the Solidity contract with Hardhat and Zama’s mock coprocessor. The simulator sees plaintext inputs and uses test keys. Separate browser profiles provide separate guests. Advancing time affects everyone on that simulator. Restarting it resets mock contract state. Keep the game and mock ports (3000 and 8547) on a private development machine.
+
+Practice also exposes the legacy server tables, guest chips and Midnight Club for regression tests. Those use a separate file at `.bay-state.json.practice` by default. Practice ignores Redis. The hosted game and normal `npm start` server reject legacy table actions. They share only social information through WebSockets and keep existing server chip records untouched.
+
+## Controls
 
 | Input | Action |
 | --- | --- |
@@ -38,31 +47,9 @@ Open [localhost:3000](http://localhost:3000/) after the terminal prints `Mirage 
 
 On a phone, use the left stick to move and drag the scene to look around. Tap the camera icon to switch views. Audio starts muted.
 
-## Seven regular games
-
-The Node server deals cards, draws results and settles play chips. Each profile starts with 10,000 chips. Refill from the profile when fewer than 100 remain. A wallet login selects a separate profile. Guest chips stay with the guest.
-
-| Game | What players share |
-| --- | --- |
-| Royal Derby | A live four-horse race, one betting window and multiple camera views |
-| Poker | Heads-up Hold’em against another player or a bot. Opponents see hole cards only at showdown. |
-| Blackjack | Each player has a dealer hand to beat, with split and double options. Others can see activity. |
-| Roulette | A European wheel, one shared spin and individual wagers |
-| Sunset Sevens | An individual three-reel slot machine |
-| Craps | Individual line and field bets with a shared history of recent rolls |
-| Baccarat | A common shoe and player, banker or tie wagers |
-
-The regular games trust the server with hidden information. All seven Zama Lounge variants use the FHE contract. The lounge balance is separate from resort chips and any currency held by a wallet.
-
-## Midnight Club
-
-Open the chip panel and choose **Club**. Finish regular games to earn experience, unlock four outfit colors and collect six achievements. Players advance through Visitor, Regular, Insider, Headliner and Midnight Ace.
-
-Enter **Midnight Circuit** to compete for the ten-minute title. After joining, start and finish at least three different games in the same window. Only the first two eligible results at each game score. A win earns 20 points, a tie 10 and a loss 5. The winning score earns a title and 30 XP. Chip size has no effect. The leaderboard uses display names. Private lounge games stay out of it so the server does not need private results.
-
 ## Zama Lounge
 
-[MirageCup.sol](fhe/contracts/MirageCup.sol) holds a single private balance across seven game variants. Each wallet starts with 10,000 free test chips per contract. Tap the lock in a regular game to open its lounge counterpart. The regular game server maintains its own chips and never has authority to set the contract balance.
+[MirageCup.sol](fhe/contracts/MirageCup.sol) checks the encrypted stake against the available chips and applies payouts to the same balance across all seven games. Valid stakes are 10–500 chips, with a fixed reserve for poker. An unfunded or invalid private stake becomes zero. A confirmed transaction can therefore leave the balance unchanged. Decrypt the receipt to see what was accepted.
 
 ### Midnight Derby
 
@@ -81,13 +68,13 @@ After closing, anyone can settle a ticket. The contract credits the ticket owner
 
 ### Try the Proof Center
 
-See the [Sepolia playtest](fhe/README.md#sepolia-playtest-on-13-december-2026) for confirmed transactions from all seven games.
+The [Sepolia playtest](fhe/README.md#sepolia-playtest-on-13-december-2026) records confirmed transactions for all seven games using dedicated test wallets. These transactions predate the sponsored Privy flow.
 
 Open the [Proof Center](http://localhost:3000/?play=cup&game=proof) in a fresh tab without connecting a wallet. Choose **Verify** to check the [signed receipt](src/sepolia-race.json) for round 9984228 against Sepolia. Select a different horse and verify again. The signature stays fixed, so only the actual winner should pass. A build with a different contract address omits this example.
 
 To verify a new race, use your own ticket.
 
-1. Enter the Derby, close the round, settle the ticket and reveal the result.
+1. Enter the Derby, wait for the round to close, settle the ticket and reveal the result.
 2. Open **Proof Center**. Inspect the available ciphertext handles. Verify the winner, then select a different horse and retry. Both checks call the contract against the same round and signed outcome.
 3. On Sepolia, choose **Save public proof** to download a receipt without a wallet address, stake or payout. A spectator can load it in the Proof Center without signing in. The app checks the configured shared contract, network, bytecode, round, handle and signed winner through read-only RPC. Local mock results cannot be exported as Sepolia proofs.
 
@@ -109,7 +96,7 @@ These four quick games are distinct side games with 2× gross wins. Poker moves,
 | Local simulation | Hardhat runs the same Solidity using Zama’s mock coprocessor. Local inputs are visible to the simulator. Verification uses mock signing keys. |
 | Ethereum Sepolia | The browser encrypts inputs and checks the proof against the contract. Viewing private receipts requires a wallet permit. Addresses, actions, timing, handles and gas usage remain public. |
 
-The [public manifest](miragecup.json) points to [MirageCup on Ethereum Sepolia](https://sepolia.etherscan.io/address/0xB91d89DCd9f70357F9F297e6584251E098627750). The [deployment transaction](https://sepolia.etherscan.io/tx/0xb4620c573469a531b3fbbf9e4c5b9da28c5f043d46867f6a6ba5bfd2539f6769) created the shared test game. Players can connect directly. They need Sepolia test ETH for gas unless sponsorship is enabled. Never put a deployer key in the frontend or Vercel environment.
+The [public manifest](miragecup.json) points to [MirageCup on Ethereum Sepolia](https://sepolia.etherscan.io/address/0xB91d89DCd9f70357F9F297e6584251E098627750). The [deployment transaction](https://sepolia.etherscan.io/tx/0xb4620c573469a531b3fbbf9e4c5b9da28c5f043d46867f6a6ba5bfd2539f6769) created the shared test game. The default build requests sponsored game calls. A new contract deployment requires separate test gas. Never put a deployer key in the frontend or Vercel environment.
 
 Run `npm --prefix fhe run deploy:sepolia -- --dry-run` to recheck the live bytecode and Zama configuration without spending gas. See the [Sepolia guide](fhe/README.md) for changing deployments.
 
@@ -117,9 +104,9 @@ The pinned Hardhat plugin uses `@zama-fhe/relayer-sdk` 0.4.1. npm marks it depre
 
 ## Sign-in and hosting
 
-The [Privy integration](auth/README.md) loads on demand. The provided public app ID is configured in `auth/client.jsx`. To switch apps, set `PRIVY_APP_ID` at build time. The dashboard controls enabled login methods and allowed domains. Users without a wallet can create an embedded Ethereum wallet. A signed message connects the profile. Regular games have no per-action wallet prompts.
+The [Privy integration](auth/README.md) loads on demand. To switch apps, set `PRIVY_APP_ID` at build time. Configure the allowed origins, embedded wallets and **App pays** gas sponsorship in the Privy dashboard. An ineligible wallet has read-only game access. No private key or app secret belongs in the frontend.
 
-Sponsorship defaults to off. Eligible Privy embedded wallets can request sponsored Sepolia game actions after you configure a shared address, enable a budgeted policy in Privy and set `PRIVY_SPONSOR_GAS=true` at build time. Denied requests stop without automatically charging the player. Wallet confirmation is still required. [Sponsorship setup](auth/README.md) covers requirements, limitations and local tests.
+The server handles profiles, movement, emotes and venue presence. Other players can see the selected venue. The server never needs a player's private inputs, decrypted receipts or viewing permit. Normal local starts use `.bay-state.json` unless Redis is configured. Never commit local state, environment files, signing keys or Redis credentials.
 
 ### GitHub and Vercel
 
@@ -127,7 +114,7 @@ Sponsorship defaults to off. Eligible Privy embedded wallets can request sponsor
 2. Import the repo into Vercel with the **Other** framework preset and Node 24. Keep [vercel.json](vercel.json) in control of installation, build and output. It builds the frontend into `dist/` and serves [the live endpoint](api/live.js) through [Vercel Functions with WebSockets](https://vercel.com/docs/functions/websockets). Use Fluid compute. The local Hardhat playground is excluded from hosting.
 3. Connect a Redis database that supports hashes and Lua EVAL. Use a dedicated database per environment. Supply **one** of the configurations below through server environment variables. Keep secrets out of client code. The app reads runtime environment variables directly. It does not automatically load a local .env file.
 4. Add the final domain to Privy’s allowed origins. Check the displayed app name, email login, embedded wallet settings and any desired social providers. Redeploy after changes to build variables or the manifest.
-5. Check `/api/live` on the deployed domain for `"ok":true` and `"storage":"redis"`. Open two independent browsers and test poker, reconnect and chip history. Confirm a real sign-in and a full Sepolia ticket before recording the live demo.
+5. Check `/api/live` on the deployed domain for `"ok":true` and `"storage":"redis"`. Check venue presence and reconnect using two independent browser profiles. Follow the [sponsored play checklist](auth/README.md#live-check) before recording a demo.
 
 | Redis connection | Environment variables |
 | --- | --- |
@@ -135,7 +122,7 @@ Sponsorship defaults to off. Eligible Privy embedded wallets can request sponsor
 | Upstash REST | `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` |
 | Redis over TCP or TLS | `REDIS_URL` or `KV_URL` |
 
-With no Redis connection, a Vercel instance keeps temporary state in memory. Players on separate instances can then see different rooms and lose progress. With Redis, all instances update one shared room atomically. The browser reconnects after a connection ends. This build targets small groups. Monitor Redis commands and function usage before scaling up.
+With no Redis connection, a Vercel instance keeps temporary state in memory. Players on separate instances can then see different rooms and lose profile changes. The wallet balance stays on Sepolia. With Redis, all instances update one shared room atomically. The browser reconnects after a connection ends. This build targets small groups. Monitor Redis commands and function usage before scaling up.
 
 ## Tests
 
@@ -151,7 +138,11 @@ The two-server integration test needs a disposable Redis instance and skips itse
 MIRAGE_TEST_REDIS_URL=redis://127.0.0.1:6379 npm run verify
 ```
 
-For browser checks, install Python Playwright and Chromium, then run these in another terminal while `npm run practice` is running. Use an idle test room for the two-player check.
+After building, run `python test/gasless.py links` and `python test/gasless.py mobile` with Chromium and Python Playwright installed. These cover the live game's seven routes, invitations, session approval, two games on a shared balance, sign-out and a read-only wallet. They use an isolated local social server, a disposable wallet and simulated sponsorship and contract results.
+
+To check a hosted WebSocket endpoint, set `SECURE_LIVE_URL` to the site origin and run `node --test test/secure-world.mjs`. It connects guests, checks shared presence and uses no wallet transactions. Reserve `LIVE_URL` and `test/live.mjs` for the legacy practice server.
+
+For practice browser checks, install Python Playwright and Chromium, then run these in another terminal while `npm run practice` is running. Use an idle test room for the two-player check.
 
 ```sh
 python test/browser.py

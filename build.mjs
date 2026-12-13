@@ -9,7 +9,7 @@ const data=await build({entryPoints:['src/game.js'],define,bundle:true,write:fal
 const font=await readFile('node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2')
 let css=await read('src/game.css')
 for(const file of (await readdir('src/games')).sort())if(file.endsWith('.css'))css+='\n'+await read('src/games/'+file)
-css+='\n'+await read('src/replay.css')+'\n'+await read('src/cup.css')+'\n'+await read('src/resort.css')+'\n'+await read('src/progression.css')+'\n'+await read('src/vault.css')
+css+='\n'+await read('src/replay.css')+'\n'+await read('src/cup.css')+'\n'+await read('src/resort.css')+'\n'+await read('src/progression.css')+'\n'+await read('src/vault.css')+'\n'+await read('src/encrypted-tables.css')+'\n'+await read('src/gasless.css')
 css="@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64,"+font.toString('base64')+") format('woff2')}"+css
 const notices=await Promise.all(['three','lucide','@fontsource-variable/outfit'].map(async name=> name+'\n'+await read('node_modules/'+name+'/LICENSE')))
 const output=(await read('src/shell.html')).replace('/*css*/',()=>css).replace('/*code*/',()=>data.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')).replace('<!--credits-->',()=>notices.join('\n\n').replaceAll('&','&amp;').replaceAll('<','&lt;'))

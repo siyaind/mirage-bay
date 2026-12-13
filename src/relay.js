@@ -1,6 +1,7 @@
 // This module only runs in the browser, after an explicit wallet connection.
 // No pick, chip amount, clear result or re-encryption key goes to the game server.
 import records from './records.cjs'
+import {verifySponsoredReceipt} from './sponsored-receipt.js'
 import {BrowserProvider, JsonRpcProvider, Contract, ContractFactory, getAddress, hexlify,
   keccak256, verifyTypedData} from 'ethers'
 
@@ -74,7 +75,7 @@ async function sepolia(wallet,account,status){
   if(!current||getAddress(current)!==account)issue('Wallet account changed. Reconnect to play.')
 }
 
-export default async function chain({address,provider:wallet,sponsor,native},onStatus=()=>{}) {
+export default async function chain({address,provider:wallet,sponsor,native,requiresSponsor=false},onStatus=()=>{}) {
   const account=getAddress(address)
   await sepolia(wallet,account,onStatus)
   // A linked Privy account can sign directly even while browser connector
@@ -86,7 +87,17 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
   if(!response.ok)issue('The Mirage Cup contract details could not be loaded.')
   const manifest=await response.json()
   const key='mirage.cup.'+CHAIN+'.'+keccak256(manifest.bytecode)
-  let contract,permit,locked=false,confirmedBlock=0
+  let contract,permit,view,locked=false,confirmedBlock=0,closed=false
+  function guard(){if(closed)issue('Wallet disconnected. Reconnect to play.')}
+  function endSession(){sponsor?.end?.();permit=null;view=null}
+  // Reopen a previously revealed receipt only for the same wallet service
+  // and unchanged handles. A public round or crowd change alone is harmless.
+  const viewKey=s=>JSON.stringify([s.balance,s.latest,s.winner,s.ticket,s.poker,s.spin,s.quick])
+  function visibleView(snapshot){
+    if(closed||!permit||permit.start+3600<=Date.now()/1000||view?.key!==viewKey(snapshot))return null
+    return view.plain
+  }
+  function disconnect(){closed=true;endSession();onStatus=()=>{};provider.destroy()}
   async function attach(address){
     const target=getAddress(address)
     const code=await provider.getCode(target)
@@ -96,7 +107,7 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
   }
   let local=''
   try{local=localStorage.getItem(key)}catch{}
-  if(native&&!manifest.address)issue('The shared Mirage Cup deployment is missing. Reload the game.')
+  if((native||requiresSponsor)&&!manifest.address)issue('The shared Mirage Cup deployment is missing. Reload the game.')
   if(manifest.address)await attach(manifest.address)
   else if(local)await attach(local)
 
@@ -108,10 +119,12 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
     return receipt
   }
   async function action(fn) {
+    guard()
     if(locked)issue('Finish the current wallet request first.')
     locked=true
     try{
       await sepolia(wallet,account,onStatus)
+      guard()
       return await fn()
     } catch(e){report(e)}
     finally {locked=false}
@@ -129,6 +142,7 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
     })
   }
   async function read(){
+    guard()
     if(!contract)issue('No Sepolia deployment selected.')
     // Two RPC nodes can briefly disagree about a new block. Retry only reads,
     // pinning every field to the same block at or after our last receipt.
@@ -146,21 +160,56 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
     issue('Sepolia is catching up. Refresh your records in a few seconds.')
   }
   const sponsored=!!manifest.address && typeof sponsor==='function'
+  function ensurePlayable(){
+    guard()
+    if(requiresSponsor&&(!sponsored||!sponsor.info))issue('Read-only wallet. Sign in with an eligible Privy embedded wallet for sponsored play.')
+    if(sponsored&&sponsor.info&&!sponsor.info().active)issue('Enable gasless play first.')
+  }
+  async function checkOperation(receipt,data,hash){
+    const target=contract.target
+    // Read replicas can lag the node that returned the receipt. Never retry
+    // a submission, only look up its transaction and delegate at that block.
+    for(let attempt=0;attempt<3;attempt++){
+      if(attempt)await delay(700*attempt)
+      guard()
+      try{
+        const [transaction,accountCode]=await Promise.all([
+          provider.getTransaction(hash),
+          receipt.to===target?null:provider.getCode(account,receipt.blockNumber)
+        ])
+        if(!transaction?.blockHash||accountCode==='0x')continue
+        return verifySponsoredReceipt({transaction,receipt,account,target,data,hash,accountCode})
+      }catch{ /* Read-only RPC error. */ }
+    }
+    return false
+  }
   async function send(name,...args){
+    ensurePlayable()
     if(!contract)issue('No Sepolia deployment selected.')
     await sepolia(wallet,account,onStatus)
+    ensurePlayable()
     if(sponsored||native){
       const data=contract.interface.encodeFunctionData(name,args)
-      onStatus(sponsored?'Confirm the request for sponsored gas in your wallet.':'Confirm the Sepolia transaction in Privy.')
+      onStatus(sponsored?'Submitting a sponsored move on Sepolia…':'Confirm the Sepolia transaction in Privy.')
       // The embedded wallet is the transaction sender and the proof owner.
       // Never fall back to a second, user-paid transaction if a sponsor declines.
       const hash=await (sponsored?sponsor:native.play)({to:contract.target,data})
+      view=null
       onStatus('Waiting for Sepolia confirmation…')
-      const receipt=await provider.waitForTransaction(hash,1,150000)
-      if(!receipt||receipt.status!==1||receipt.hash.toLowerCase()!==hash.toLowerCase()||getAddress(receipt.from)!==account||
-          getAddress(receipt.to)!==contract.target)issue('Transaction could not be confirmed. Refresh your balance.')
-      confirmedBlock=Math.max(confirmedBlock,receipt.blockNumber)
-      return receipt.hash
+      try{
+        const receipt=await provider.waitForTransaction(hash,1,150000)
+        const target=contract.target
+        if(!receipt||receipt.status!==1)issue('Missing or failed receipt.')
+        if(sponsored){
+          if(!await checkOperation(receipt,data,hash))issue('Unverified operation.')
+        }else if(receipt.hash.toLowerCase()!==hash.toLowerCase()||getAddress(receipt.from)!==account||
+            getAddress(receipt.to)!==target)issue('Unexpected receipt.')
+        confirmedBlock=Math.max(confirmedBlock,receipt.blockNumber)
+        return receipt.hash
+      }catch{
+        endSession()
+        throw Object.assign(Error('Transaction could not be confirmed. Check the transaction link and refresh before retrying.'),{transactionHash:hash})
+      }
     }
     onStatus('Confirm the Sepolia transaction in your wallet.')
     const tx=await contract[name](...args)
@@ -179,6 +228,7 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
   }
   function play(stake,horse,round,game){
     return action(async()=>{
+      ensurePlayable()
       if(!contract)issue('No Sepolia deployment selected.')
       const racing=round!==undefined,table=game!==undefined
       if(table&&(![0,1,2,3].includes(game)||![0,1].includes(horse)))issue('Choose a table and side.')
@@ -211,7 +261,9 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
     const typed=instance.createEIP712(publicKey,addresses,start,days)
     const types={[typed.primaryType]:typed.types[typed.primaryType]}
     onStatus('Sign a one-day Zama viewing permit. No gas required.')
+    guard()
     const signature=await signer.signTypedData(typed.domain,types,typed.message)
+    guard()
     if(verifyTypedData(typed.domain,types,typed.message,signature)!==account)
       issue('Wallet signature does not match this account.')
     permit={privateKey,publicKey,signature,addresses,start,days}
@@ -252,12 +304,21 @@ export default async function chain({address,provider:wallet,sponsor,native},onS
         result.verified=await verify(state.latest,result.winner,result.proof)
         if(!result.verified)issue('Winner proof rejected by the contract. Refresh and retry.')
       }
+      guard()
+      view={key:viewKey(state),plain:result}
       return result
     })
   }
   return {
     get address(){return contract?.target||''},
-    account,deploy,read,decrypt,verify,sponsored,
+    account,deploy,read,decrypt,verify,sponsored,requiresSponsor,disconnect,endSession,visibleView,
+    hide(){view=null},
+    sessionInfo:()=>sponsor?.info?.()||null,
+    beginSession(){
+      guard()
+      if(!sponsored||!sponsor.begin)issue('Sign in with an eligible Privy embedded wallet for sponsored play.')
+      return sponsor.begin()
+    },
     pokerJoin:()=>action(()=>send('pokerJoin')),
     pokerMove:(id,move)=>action(()=>send('pokerMove',id,move)),
     pokerTimeout:id=>action(()=>send('pokerTimeout',id)),

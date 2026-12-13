@@ -3,8 +3,8 @@ import {WebSocketServer} from 'ws'
 import {resort} from '../engine/world.js'
 import {redisStore} from '../engine/redis.js'
 
-export function liveServer(store=redisStore()){
-  const world=resort(null,store)
+export function liveServer(store=redisStore(),options={}){
+  const world=resort(null,store,options)
   const server=createServer(async(req,res)=>{
     let online=world.count(),ok=!store
     if(store)try{online=await store.check();ok=true}catch{}
@@ -26,4 +26,4 @@ export function liveServer(store=redisStore()){
   return server
 }
 
-export default liveServer()
+export default liveServer(redisStore(),{socialOnly:true})

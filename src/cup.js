@@ -117,6 +117,7 @@ export default function mount(root,api){
    <div class="mc-info">
     <div class="mc-receipt">
       <span class="mc-chain">Ethereum Sepolia</span>
+      <button class="mc-session" data-fn="endSession" hidden></button>
       <span class="mc-links"></span>
       <button data-fn="read" title="Refresh on-chain data" aria-label="Refresh on-chain data">${icon(RefreshCw)}</button>
     </div>
@@ -127,7 +128,15 @@ export default function mount(root,api){
       </div>
     </details>
    </div>
-   <div class="mc-disclaimer">Private test chips are separate from resort chips and have no cash value. Transactions use Sepolia ETH for gas.</div>
+   <div class="mc-disclaimer">Seven games share one encrypted balance. Test chips have no cash value. Eligible Privy wallets play with sponsored gas on Sepolia.</div>
+   <dialog class="mc-consent" aria-labelledby="mc-consent-title">
+     <span>${icon(ShieldCheck)} PRIVY · ETHEREUM SEPOLIA</span>
+     <h2 id="mc-consent-title">Enable gasless play?</h2>
+     <p>For the next <strong>30 minutes or 20 moves</strong>, Privy can send the moves you choose in all seven games without a wallet prompt. Each wager uses up to 500 test chips.</p>
+     <p>Mirage Bay sponsors gas. If sponsorship fails, play stops. Your first move may upgrade this wallet to a smart account on Sepolia (EIP-7702).</p>
+     <p>Viewing private results requires a separate Zama signature. End the session here at any time or reload this tab.</p>
+     <div><button data-fn="cancelSession">Cancel</button><button data-fn="begin">${icon(Check)} Enable play</button></div>
+   </dialog>
   </section>`
   const $=s=>root.querySelector(s)
   const buttons=sel=>Array.from(root.querySelectorAll(sel))
@@ -135,6 +144,12 @@ export default function mount(root,api){
   const main=$('.mc-primary')
   const reveal=$('.mc-open')
   const display=$('.mc-msg')
+  const consent=$('.mc-consent')
+  const sessionButton=$('.mc-session')
+  const readOnly=()=>service?.requiresSponsor&&!service.sponsored
+  const needsApproval=()=>service?.sponsored&&!service.sessionInfo()?.active
+  const canPlay=()=>!readOnly()&&!needsApproval()
+  let lastSession=''
   const disclaimer=$('.mc-disclaimer').textContent
   const now=()=>Date.now()+clockOffset
   const ended=()=>!!state?.ticket&&state.latest<state.round
@@ -193,13 +208,23 @@ export default function mount(root,api){
     $('.mc-menu>span').hidden=mock
     $('.mc-menu>div').setAttribute('aria-label',mock?'Local games':'Private games')
     $('.mc-slots .mc-heading>span').hidden=mock
-    $('.mc-chain').textContent=mock?'Hardhat test chips':service?'Sepolia · '+trim(service.account)+(service.sponsored?' · Gas sponsorship requested':''):'Ethereum Sepolia'
+    $('.mc-chain').textContent=mock?'Hardhat test chips':service?'Sepolia · '+trim(service.account)+(readOnly()?' · Read only':''):'Ethereum Sepolia'
+    const info=service?.sessionInfo?.()
+    lastSession=sessionText(info)
+    sessionButton.hidden=!info?.active
+    sessionButton.disabled=!!busy
+    sessionButton.textContent=lastSession
     $('.mc-links').innerHTML=mock?'':[txLink(tx),contractLink(service?.address)].filter(Boolean).join('')
     $('.mc-receipt [data-fn="read"]').hidden=!service?.address
     $('.mc-info .mc-handle').textContent=!mock&&canView()?'Encrypted balance handle '+state.balance:''
     $('.mc-info .mc-proof').hidden=mock||!plain?.proof
     $('.mc-info details').hidden=mock
-    $('.mc-disclaimer').textContent=mock?'Test chips have no cash value. Leave and reopen the lounge to return to wallet play.':service?.sponsored?'Private test chips have no cash value. Each play requests sponsored Sepolia gas. If unavailable, the action stops.':disclaimer
+    $('.mc-disclaimer').textContent=mock?'Test chips have no cash value. Leave and reopen the lounge to return to wallet play.':service&&!service.requiresSponsor&&!service.sponsored?'Developer mode uses your Sepolia test ETH for gas. Test chips have no cash value.':disclaimer
+  }
+  function sessionText(info){
+    if(!info?.active)return ''
+    const minutes=Math.max(1,Math.ceil((info.expires-Date.now())/60000))
+    return 'Gasless · '+info.remaining+' left · '+minutes+' min · End session'
   }
   function saveProof(){
     if(local()||!plain?.proof||!state?.winner)return
@@ -212,7 +237,7 @@ export default function mount(root,api){
     a.href=url;a.download='Mirage-Cup-'+state.latest+'.json';a.click()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
-  function message(){
+  function message(action){
     if(error)return error
     if(note)return note
     if(busy==='practice')return 'Starting the local simulation…'
@@ -224,8 +249,10 @@ export default function mount(root,api){
       proof:'Inspect game records and check a Derby result. Your private ticket stays out of the public proof.'
     }[tab]
     if(!service.address)return reviewed?'Deploy a new game contract on Sepolia? You will pay test gas. Review the transaction in your wallet.':'No game contract is configured. Deploy your own copy on the Sepolia testnet to play.'
+    if(readOnly())return 'Read-only wallet. Sign in by email with an eligible Privy embedded wallet to play with sponsored gas.'
     if(!state)return local()?'Refresh to load your local balance.':'Read your encrypted wallet to play.'
     if(tab==='proof')return local()?'Review local contract records. Simulation data has no network signatures.':'Check the public result and inspect your encrypted records. Only you can reveal your private chips here.'
+    if(action==='enable')return 'Play all seven games without confirming each move. Approve up to 20 moves for 30 minutes. No ETH needed.'
     if(tab==='tables'){
       if(state.quick&&!plain?.quick)return 'Your result is ready. Reveal it to check the payout.'
       return 'Choose a table, a stake and a side.'
@@ -267,6 +294,12 @@ export default function mount(root,api){
     if(!service.address)return reviewed?['deploy','Confirm deployment',Check]:['review','Review deployment',ReceiptText]
     if(!state)return ['read','Read balance',RefreshCw]
     if(tab==='proof')return ['read','Refresh records',RefreshCw]
+    if(!canPlay()){
+      if(tab==='poker'&&state.poker?.phase>=2&&!plain?.poker)return ['decrypt',state.poker.phase>=6?'Reveal result':'Reveal hand',Eye]
+      if(tab==='tables'&&state.quick&&!plain?.quick||spinPending()||tab==='derby'&&state.ticket?.settled&&!plain?.ticket&&prevTicket!==state.ticket.payout)return ['decrypt','Reveal result',Eye]
+      if(readOnly())return ['read','Refresh records',RefreshCw]
+      return ['enable','Enable gasless play',ShieldCheck]
+    }
     if(tab==='poker'){
       if(state.poker?.phase>=2&&!plain?.poker)return ['decrypt',state.poker.phase>=6?'Reveal result':'Reveal hand',Eye]
       if(plain&&plain.balance<10)return ['topUp',local()?'Refill test chips':'Refill private chips',Coins]
@@ -294,14 +327,15 @@ export default function mount(root,api){
     }
     const time=now()
     if(id==='poker')pokerSecond=Math.floor(time/1000)
-    extras[id](host,{state,plain,busy,service,run,local:local(),now:time,tx,saveProof,stake,initial:api.initial})
+    extras[id](host,{state,plain,busy,service,run,local:local(),now:time,tx,saveProof,stake,initial:api.initial,
+      canPlay:canPlay(),onTable:id=>api.tab?.(id)})
   }
   function update(animate=false){
     if(destroyed)return
     const derby=tab==='derby',slots=tab==='slots',table=tab==='tables'
     const section=$('.mc')
     section.dataset.active=tab
-    api.tab?.(tab)
+    if(!table)api.tab?.(tab)
     section.classList.toggle('mc-can-try',practiceAvailable())
     $('.mc-derby').hidden=!derby
     $('.mc-slots').hidden=!slots
@@ -336,6 +370,7 @@ export default function mount(root,api){
       b.setAttribute('aria-pressed',String(n===stake))
     }
     const untouched=state&&!canView()
+    if(service&&!local())api.balance?.(plain?.balance??(untouched?10000:null))
     $('.mc-balance').textContent=plain?money(plain.balance):untouched?'10,000':'••••••'
     reveal.hidden=!canView()
     reveal.innerHTML=plain?icon(EyeOff)+'Hide':icon(Eye)+(local()?'Show':'Decrypt')
@@ -347,7 +382,7 @@ export default function mount(root,api){
     const practice=$('.mc-actions [data-fn="practice"]'), advance=$('.mc-actions [data-fn="advance"]')
     practice.hidden=!practiceAvailable()
     practice.disabled=!!busy
-    $('.mc-actions [data-fn="signOut"]').hidden=!!service||!!busy||!error||!api.canSignOut?.()
+    $('.mc-actions [data-fn="signOut"]').hidden=!!busy||!api.canSignOut?.()||(!readOnly()&&(!!service||!error))
     advance.hidden=!local()||!state||!derby||!!(ended()&&sealed())
     advance.disabled=!!busy
     main.dataset.fn=action
@@ -357,7 +392,7 @@ export default function mount(root,api){
     main.classList.toggle('mc-busy',!!busy)
     $('.mc-receipt [data-fn="read"]').disabled=!!busy
     display.className='mc-msg'+(error?' mc-error':'')
-    display.textContent=message()
+    display.textContent=message(action)
     receipt()
     for(const id of Object.keys(extras))renderExtra(id)
     lastClock=left
@@ -366,10 +401,12 @@ export default function mount(root,api){
     const id=++readId
     const next=await service.read()
     if(destroyed||id!==readId)return
+    const opening=!state
     if(state?.balance!==next.balance||state?.ticket?.settled!==next.ticket?.settled||
       state?.poker?.id!==next.poker?.id||state?.poker?.phase===1&&next.poker?.phase>=2||
       state?.poker?.phase<6&&next.poker?.phase>=6)plain=null
     state=next
+    if(opening)plain=service.visibleView?.(next)??null
     clockOffset=next.timestamp&&(local()||Math.abs(next.timestamp*1000-Date.now())>30000)?next.timestamp*1000-Date.now():0
     if(!next.timestamp&&Math.floor(Date.now()/180000)!==next.round)clockOffset=next.round*180000-Date.now()
     lastTried=Date.now()
@@ -383,10 +420,29 @@ export default function mount(root,api){
       return
     }
     if(action==='proof'){saveProof();return}
+    if(action==='enable'){
+      if(needsApproval()&&!consent.open)consent.showModal()
+      return
+    }
+    if(action==='cancelSession'){consent.close();return}
+    if(action==='begin'){
+      if(!consent.open||!needsApproval())return
+      consent.close()
+      try{service.beginSession();error='';note=''}
+      catch(e){error=e.message}
+      update()
+      return
+    }
+    if(action==='endSession'){
+      service.endSession()
+      error='';note='';plain=null
+      update()
+      return
+    }
     readId++
     error='';note=''
     if(action==='review'){reviewed=true;update();return}
-    if(action==='decrypt'&&plain){plain=null;update();return}
+    if(action==='decrypt'&&plain){service.hide?.();plain=null;update();return}
     busy=action
     update()
     let animate=false,confirmed=false
@@ -408,8 +464,9 @@ export default function mount(root,api){
           break
         }
         case 'signOut':{
-          if(service||!api.canSignOut?.())return
+          if(service&&!readOnly()||!api.canSignOut?.())return
           setStatus('Signing out of Privy…')
+          service=null;plain=null;state=null;tx=''
           await api.signOut()
           note='Signed out. Connect again to choose a login method.'
           return
@@ -433,7 +490,7 @@ export default function mount(root,api){
         }
         case 'watch':
         case 'decrypt':{
-          setStatus(local()?'Showing local results…':'Sign the decryption request in your wallet.')
+          setStatus(local()?'Showing local results…':'Decrypting your private records…')
           plain=await service.decrypt(state)
           if(destroyed)return
           if(action==='watch'&&canReplay()){
@@ -448,8 +505,9 @@ export default function mount(root,api){
         }
         case 'read':break
         default:{
-          if(!state||!service?.address)return
+          if(!state||!service?.address||!canPlay())return
           if(action==='enter'&&(full()||setClock()<buffer()))return
+          tx=''
           setStatus(local()?'Running the local contract…':['spin','enter'].includes(action)||action.startsWith('quick')?'Encrypting on this device…':service.sponsored?'Submitting your play…':'Review the transaction in your wallet.')
           let hash
           if(action==='enter')hash=await service.enter(state.round,horse,stake)
@@ -472,6 +530,7 @@ export default function mount(root,api){
       }
       if(!destroyed){setStatus(local()?'Reading local results…':'Reading your encrypted records…');await read()}
     }catch(e){
+      if(txLink(e?.transactionHash))tx=e.transactionHash
       if(confirmed){plain=null;state=null}
       const raw=String(e?.shortMessage||e?.message||'Try again.').slice(0,185)
       error=confirmed?'Transaction confirmed. Refresh to load your records.':
@@ -484,6 +543,7 @@ export default function mount(root,api){
   let reading=false
   function tick(){
     if(destroyed||document.hidden||busy||!state)return
+    if(lastSession!==sessionText(service?.sessionInfo?.()))update()
     const prev=lastClock
     const left=setClock()
     if(prev>=buffer()&&left<buffer())update()

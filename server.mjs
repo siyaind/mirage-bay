@@ -6,10 +6,12 @@ import {spawn} from 'node:child_process'
 import {resort} from './engine/world.js'
 import {redisStore} from './engine/redis.js'
 const port=Number(process.env.PORT||3000)
-const store=redisStore()
-const world=resort(store?null:(process.env.BAY_STATE||'.bay-state.json'),store)
-const mockPort=Number(process.env.MIRAGE_MOCK_PORT||8547)
 const local=process.argv.includes('--practice')
+// Practice never ticks the deployed Redis room, even with production env vars.
+const store=local?null:redisStore()
+const file=process.env.BAY_STATE||'.bay-state.json'
+const world=resort(store?null:local?file+'.practice':file,store,{socialOnly:!local})
+const mockPort=Number(process.env.MIRAGE_MOCK_PORT||8547)
 const key=randomBytes(24).toString('hex')
 let hardhat
 if(local){

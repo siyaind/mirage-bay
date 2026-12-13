@@ -2,7 +2,7 @@
 
 The game loads the Privy bridge only for players who request sign-in. The public Privy app ID in `client.jsx` is intentionally visible. This client needs no app secret.
 
-Use `npm ci`, `npm test` and `npm run build` in this directory to work on sign-in separately. The root project build automatically bundles this bridge and copies `dist/privy.js` to the website root. The SDK creates an Ethereum wallet for a player who has none, or restores their linked wallet on Ethereum Sepolia.
+Use `npm ci`, `npm test` and `npm run build` in this directory to work on sign-in separately. The root project build automatically bundles this bridge and copies `dist/privy.js` to the website root. After login the bridge looks for a linked Ethereum wallet. It requests creation only after refreshing the account and finding no Ethereum wallet.
 
 ```js
 const session = await window.bayAuth.connect()
@@ -32,27 +32,46 @@ The app sets `createOnLogin` to `off` to let Privy finish email verification fir
 
 ## Returning players
 
-Mirage Bay prefers the selected linked wallet. For a signable embedded wallet, if the browser connector list is empty or the provider stalls, the bridge can request the same wallet's signature directly through Privy. In this path, `session.provider` handles accounts, chain ID and the resort sign-in message. The lounge uses read-only Sepolia RPC calls and Privy's native hooks for viewing permits and approved game actions. This requires a configured game contract. No wallet request is replayed automatically.
+Mirage Bay prefers the selected linked wallet. For a signable embedded wallet, if the browser connector list is empty or the provider stalls, the bridge can request the same wallet's signature directly through Privy. In this path, `session.provider` handles accounts, chain ID and the resort sign-in message. The lounge reads Sepolia over RPC and uses Privy’s native hooks for viewing permits and eligible sponsored actions. This requires a configured game contract. No wallet request is replayed automatically.
 
 When no Ethereum wallet is visible, the bridge refreshes the account before attempting creation. Players who previously linked only an external wallet can reconnect it. If the saved session cannot be restored, select **Sign out of Privy** in the Lounge and reconnect with the original login method. This leaves the linked wallet and chips intact. For email and Google, use a browser with site storage enabled. Do not send login codes or recovery material to anyone.
 
-## Optional sponsorship on Ethereum Sepolia
+## Sponsored play on Ethereum Sepolia
 
-The default build leaves sponsorship off. Guest sessions, resort games and local contract practice use no blockchain gas. A standard wallet session pays for onchain actions with Sepolia test ETH. A deployment always requires a separate wallet confirmation and test gas.
+The default build requests **App pays** sponsorship when [the manifest](../miragecup.json) contains the shared contract. Eligibility requires a Privy TEE embedded Ethereum wallet with an ID, signing access and `privy-v2` recovery. External and older on-device wallets have read-only game access in this build. A successful sign-in or wallet check alone does not confirm sponsorship.
 
-To offer sponsored game actions with the embedded wallet, complete these steps.
+### Configure the app
 
-1. Deploy or attach one shared contract using the [Sepolia guide](../fhe/README.md). The checked address goes into the root `miragecup.json`. Without a shared address the build disables sponsorship and prints a warning.
-2. In Privy, check that Ethereum Sepolia sponsorship is available for your app and embedded wallet configuration. Enable it only after reviewing provider costs. Restrict the sponsor policy to chain 11155111, the shared contract, zero-value game calls, per-user usage limits and an overall budget. The wallet provider must enforce this policy. A browser restriction alone cannot protect sponsor funds.
-3. Set `PRIVY_SPONSOR_GAS=true` at build time and rebuild from the game root. This is a public opt-in flag. Never put a private key, app secret or policy credential in the browser bundle.
-4. Use a Privy TEE embedded Ethereum wallet with a wallet ID, signing access and the `privy-v2` recovery method. Connected external wallets and older on-device wallets continue to use regular Sepolia gas.
+1. In the Privy dashboard, select the app matching the public ID in `client.jsx` or the build-time `PRIVY_APP_ID`. Configure the intended login methods, embedded Ethereum wallets and exact allowed origins. Use a dedicated development app for localhost.
+2. Open [Fee sponsorship](https://dashboard.privy.io/apps?page=fee-sponsorship). Turn on **Sponsor gas fees** in **App pays** mode. Under **Supported chains**, select only **Ethereum Sepolia** (chain ID 11155111). Allow requests from the client SDK.
+3. Apply provider-side restrictions for the shared [MirageCup contract](https://sepolia.etherscan.io/address/0xB91d89DCd9f70357F9F297e6584251E098627750), zero-value calls, per-user limits and an overall budget wherever available. Review [Privy's security guidance](https://docs.privy.io/wallets/gas-and-asset-management/gas/security). The browser's session limits cannot enforce provider spending limits. Privy [reports zero gas credits for sponsored testnet transactions](https://docs.privy.io/wallets/gas-and-asset-management/gas/gas-spend). Keep mainnets disabled.
+4. Rebuild from the project root after changing the ID, manifest or build flags. Keep `PRIVY_SPONSOR_GAS` unset or `true` for the shared contract. Explicit `true` requires a shared address. With `PRIVY_SPONSOR_GAS=false` the hosted game is read-only. Only a developer running the practice server with this flag can opt into manual Sepolia gas in its wallet mode. Never embed a private key, app secret or policy credential.
 
-When eligible, the session includes `await sponsor({to,data})`, which resolves to the transaction hash. Privy's native `sendTransaction` hook preserves the sender address used for Zama input encryption. Every request explicitly sets the wallet address, Sepolia chain, gas sponsorship, zero value and a cancellable wallet confirmation. The bridge accepts only game methods present in the built manifest. These include ticket entry, self-settlement, private spins, private quick games, poker actions and chip refills.
+### What the player approves
 
-Sponsorship is a request. Privy's final approval depends on network support, account configuration, policy and budget. A declined or uncertain request stops. Check the wallet activity and refreshed game state before retrying, as a lost response can follow a successful broadcast. The bridge never falls back to a user-paid transaction on a sponsor error.
+* **Sign in.** A wallet message proves ownership to the social server without gas.
+* **Enable gasless play.** A click in the game starts an in-memory session for this account and contract. It lasts 30 minutes or 20 submissions, whichever comes first. A game action uses `sponsor: true` and suppresses the individual wallet confirmation. Reads and decryption do not consume submissions. The player can end the session at any time. Reloading the page or signing out also discards it.
+* **Reveal private chips and results.** A separate EIP-712 Zama viewing permit authorizes decryption. The permit has one day of validity. The game keeps it and the temporary decryption key in memory for at most one hour and reuses them when changing games. A viewing permit grants no authority to submit game transactions.
+
+[Privy’s native EVM sponsorship](https://docs.privy.io/wallets/gas-and-asset-management/gas/overview) can upgrade the embedded account on Sepolia with EIP-7702. The same address remains the Zama proof owner. A paymaster covers network fees for sponsored operations. Ending the browser session does not undo the account upgrade, invalidate an existing permit on the network or cancel submitted actions.
+
+### Transaction checks
+
+The bridge checks the current account, chain, contract and encoded call. It accepts only Derby entry, settlement for the connected account, private spins, quick games, poker actions and the test chip refill. Every call carries zero ETH. It serializes submissions. A declined sponsor request closes the session without retrying or charging the player through a fallback.
+
+The relay checks a submitted transaction against the expected game call. For a supported ERC-4337 bundle it checks the individual operation, sender, paymaster, delegate and success event. A successful outer transaction alone is insufficient. If confirmation is missing or a bundle is unrecognized, check the wallet activity and refresh the contract records before deciding whether to try again. A lost response can follow a successful broadcast.
+
+### Live check
+
+Use an eligible test account on an allowed origin after the owner enables sponsorship.
+
+1. Record the wallet address and its Sepolia ETH balance. Sign the profile message and enable the play session.
+2. Spin once. Check the transaction link and confirm sponsorship in Privy. Verify the wallet's ETH balance stayed unchanged. Approve the viewing permit and reveal the private result.
+3. Switch to a table and confirm the same chip balance. Play again while the session and permit are active. Check for a new confirmed transaction, an updated balance and no further wallet confirmation.
+4. End the session. Confirm that another game action requires new consent. Never share a viewing permit, login code or private key while reporting a failure.
 
 ## Local checks
 
-`npm test` runs isolated login and transaction tests with SDK stand-ins. They cover app opt-in, approved methods, signer and network changes, confirmation, concurrent requests, denial and cancellation. These tests neither sign nor broadcast a transaction. With Python Playwright and Chromium installed, run `npm run build` and then `python smoke.py --offline` to check the compiled bridge in a browser while blocking network access.
+`npm test` runs isolated login and transaction tests with SDK stand-ins. They exercise the session limits, approved methods, account and network checks, concurrent requests and denials. These tests neither sign nor broadcast a transaction. With Python Playwright and Chromium installed, run `npm run build` and then `python smoke.py --offline` to check the compiled bridge in a browser while blocking network access.
 
 For the online UI test, build and start the game from the project root on `http://localhost:3000`. Add that exact origin in Privy for development. In this directory run `python smoke.py` with Chromium and Python Playwright installed. The test uses a separate, unlisted localhost port to reproduce a blocked outer frame. It checks the recovery link and opens, cancels and reopens the real sign-in form on two viewport sizes. It sends no verification email, signs no message and never creates a wallet. An authenticated wallet session, sponsor approval, sender verification, fee coverage and settlement still require a live Sepolia check by an account holder.

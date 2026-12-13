@@ -1,5 +1,5 @@
-// Loaded only on demand. The SDK owns login, wallet creation, key management
-// and each confirmation. No app secret or signing material enters this bridge.
+// Loaded only on demand. Privy owns login, wallet creation and key management.
+// No app secret or signing material enters this bridge.
 import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PrivyProvider, usePrivy, useWallets, useLogin, useCreateWallet, useModalStatus, useSendTransaction, useUser, useConnectWallet, useSignMessage, useSignTypedData} from '@privy-io/react-auth'
@@ -8,7 +8,7 @@ import {decodeFunctionData,encodeFunctionData,hexToString} from 'viem/utils'
 
 const appId=(typeof __PRIVY_APP_ID__!=='undefined'&&__PRIVY_APP_ID__) || 'cmxlobqwz000g0hjjm77o1pr7'
 const game=typeof __PRIVY_GAME__==='undefined'?null:__PRIVY_GAME__
-const sponsorship=typeof __PRIVY_SPONSOR__!=='undefined'&&__PRIVY_SPONSOR__&&game
+const sponsorship=Boolean(typeof __PRIVY_SPONSOR__!=='undefined'&&__PRIVY_SPONSOR__&&game)
 const config={
   // Privy's dashboard chooses the active methods. Google appears as soon as
   // the app owner enables that provider, without a client rebuild.
@@ -32,58 +32,108 @@ const config={
 }
 const same=(a,b)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase()
 const embedded=w=>w.walletClientType==='privy'||w.walletClientType==='privy-v2'
-let current, pending, root, session=0, sending=false
+let current, pending, root, session=0, sending=false, pass
 
 // Privy's native sponsorship sends from the player's embedded Ethereum
 // address. A relayer EOA would invalidate the input proof bound to that player.
-const canSponsor=address=>sponsorship&&current?.authenticated&&
-  current.user?.linkedAccounts.some(w=>w.type==='wallet'&&w.chainType==='ethereum'&&
+const sponsorWallet=address=>sponsorship&&current?.authenticated&&
+  current.user?.linkedAccounts.find(w=>w.type==='wallet'&&w.chainType==='ethereum'&&
     same(w.address,address)&&embedded(w)&&w.id&&w.recoveryMethod==='privy-v2'&&w.userCanSign!==false)
 const actions={enter:'Enter Midnight Derby',settle:'Settle your ticket',spin:'Spin the reels',
   topUp:'Refill private test chips',pokerJoin:'Join a poker hand',pokerMove:'Play your poker turn',
   pokerTimeout:'Close a poker hand',quick:'Play a private game'}
-function gamePlay(address,provider,sponsor){
-  const issued=session
-  return async function submit({to,data,...extra}={}){
-    if(sending)throw Error('Finish the current wallet request first.')
-    if(!game||typeof to!=='string'||!same(to,game.address)||Object.keys(extra).length||
-      typeof data!=='string'||data.length>16384||!/^0x[0-9a-f]{8}(?:[0-9a-f]{64})*$/i.test(data)){
-      throw Error('Only a Mirage Cup game action is allowed.')
+function gameAction(address,{to,data,...extra}){
+  if(!game||typeof to!=='string'||!same(to,game.address)||Object.keys(extra).length||
+    typeof data!=='string'||data.length>16384||!/^0x[0-9a-f]{8}(?:[0-9a-f]{64})*$/i.test(data)){
+    throw Error('Only a Mirage Cup game action is allowed.')
+  }
+  const {abi}=game
+  try{
+    const {functionName,args}=decodeFunctionData({abi,data})
+    if(!Object.hasOwn(actions,functionName)||
+       encodeFunctionData({abi,functionName,args}).toLowerCase()!==data.toLowerCase())throw Error()
+    if(functionName==='settle'&&!same(address,args[1]))throw Error()
+    if(functionName==='quick'&&args[0]>3||functionName==='pokerMove'&&args[1]>3)throw Error()
+    if(['enter','spin','quick'].includes(functionName)&&args.at(-1)==='0x')throw Error()
+    return {name:actions[functionName],data}
+  }catch{throw Error('This action is outside the Mirage Cup contract rules.')}
+}
+function gamePlay(address,provider,walletId){
+  const issued=session,owner=current.user.id,sponsor=Boolean(walletId)
+  const eligible=()=>issued===session&&current?.ready&&current.authenticated&&current.user?.id===owner&&
+    (!sponsor||sponsorWallet(address)?.id===walletId)
+  const requireOwner=()=>{
+    if(!eligible())throw Error('Reconnect your embedded wallet on Sepolia before playing.')
+  }
+  // Only the lounge's explicit approval starts this in-memory session. No
+  // delegation or key is persisted. Privy's gas policy remains authoritative.
+  function end(){
+    if(pass?.submit===submit)pass=undefined
+  }
+  function info(){
+    if(pass?.submit===submit){
+      if(eligible()&&Date.now()<pass.expires&&pass.remaining>0)
+        return {active:true,remaining:pass.remaining,expires:pass.expires}
+      end()
     }
-    const {abi}=game
-    let name
-    try{
-      const {functionName,args}=decodeFunctionData({abi,data})
-      if(encodeFunctionData({abi,functionName,args}).toLowerCase()!==data.toLowerCase())throw Error()
-      if(functionName==='settle'&&!same(address,args[1]))throw Error()
-      name=actions[functionName]
-      if(!name)throw Error()
-    }catch{throw Error('This action is outside the Mirage Cup contract rules.')}
+    return {active:false,remaining:0,expires:0}
+  }
+  function begin(){
+    if(sending)throw Error('Finish the current wallet request first.')
+    requireOwner()
+    if(!info().active)pass={submit,eligible,remaining:20,expires:Date.now()+30*60*1000}
+    return info()
+  }
+  async function submit(request){
+    if(sending)throw Error('Finish the current wallet request first.')
     sending=true
     try{
+      requireOwner()
+      const approval=pass
+      if(sponsor&&!info().active)throw Error('Approve a sponsored play session before playing.')
+      const {name,data}=gameAction(address,request||{})
       const [chain,accounts]=await Promise.all([
         provider.request({method:'eth_chainId'}),provider.request({method:'eth_accounts'})
       ])
-      if(issued!==session||(sponsor&&!canSponsor(address))||!same(accounts?.[0],address)||Number(chain)!==sepolia.id)
+      requireOwner()
+      if(!same(accounts?.[0],address)||Number(chain)!==sepolia.id)
         throw Error('Reconnect your embedded wallet on Sepolia before playing.')
+      if(sponsor){
+        if(pass!==approval||!info().active)throw Error('Sponsored play session ended. Approve a new session.')
+        approval.remaining--
+      }
       let response
       try{
         response=await current.sendTransaction(
           {chainId:sepolia.id,from:address,to:game.address,data,value:0n},
-          {address,sponsor,uiOptions:{showWalletUIs:true,isCancellable:true,
-            description:name+(sponsor?' on Sepolia. Gas sponsorship requested.':' using Sepolia test ETH for gas.'),buttonText:'Confirm game action'}}
+          {address,sponsor,uiOptions:sponsor?{showWalletUIs:false}:{showWalletUIs:true,isCancellable:true,
+            description:name+' using Sepolia test ETH for gas.',buttonText:'Confirm game action'}}
         )
       }catch(e){
-        if(e?.code===4001||/reject|denied|cancel/i.test(e?.message||''))throw Object.assign(Error('Wallet request cancelled.'),{code:4001})
+        const reason=String(e?.message||'')
+        if(e?.code===4001||e?.code==='ACTION_REJECTED'||/cancel|user.{0,25}(reject|denied)|(reject|denied).{0,25}user/i.test(reason))
+          throw Object.assign(Error('Wallet request cancelled.'),{code:4001})
         // A failed response might still follow a successful broadcast. Never
         // send it a second time or silently try a user-paid transaction.
-        if(!sponsor&&/insufficient funds|exceeds balance/i.test(e?.message||''))throw Error('You need Sepolia test ETH for transaction gas.')
+        if(!sponsor&&/insufficient funds|exceeds balance/i.test(reason))throw Error('You need Sepolia test ETH for transaction gas.')
+        if(sponsor)throw Error('Sponsored action unconfirmed. Session closed. Check wallet activity and gas sponsorship before retrying.')
         throw Error('Game action unconfirmed. Check the game and wallet activity before retrying.')
       }
       if(!/^0x[0-9a-f]{64}$/i.test(response?.hash||''))throw Error('Missing transaction hash. Check wallet activity before retrying.')
       return response.hash
+    }catch(e){
+      end()
+      throw e
     }finally{sending=false}
   }
+  return sponsor?Object.assign(submit,{begin,end,info}):submit
+}
+function playPair(pair,isEmbedded){
+  pair.requiresSponsor=sponsorship
+  const wallet=isEmbedded&&sponsorWallet(pair.address)
+  if(wallet)pair.sponsor=gamePlay(pair.address,pair.provider,wallet.id)
+  else if(!sponsorship&&pair.native)pair.native.play=gamePlay(pair.address,pair.provider)
+  return pair
 }
 // The embedded wallet can be linked before useWallets finishes discovering
 // browser extensions. Privy's native hooks can request its signatures directly.
@@ -120,10 +170,7 @@ function nativePair(address){
       return signature
     }
   }
-  const pair={address,provider,native}
-  if(canSponsor(address))pair.sponsor=gamePlay(address,provider,true)
-  else native.play=gamePlay(address,provider,false)
-  return pair
+  return playPair({address,provider,native},true)
 }
 function cleanup(job){
   if(job!==pending)return false
@@ -279,9 +326,7 @@ async function proceed(){
           !ethereumOf(current.user).some(a=>same(a.address,wallet.address)))
         return fail(job,'Your Privy account changed. Please reconnect.')
       if(cleanup(job)){
-        const pair={address:wallet.address,provider}
-        if(embedded(wallet)&&canSponsor(wallet.address))pair.sponsor=gamePlay(wallet.address,provider,true)
-        job.resolve(pair)
+        job.resolve(playPair({address:wallet.address,provider},embedded(wallet)))
       }
       return
     }
@@ -364,6 +409,7 @@ function Bridge(){
   })
   useEffect(()=>{
     current={ready,authenticated,user,logout,wallets,readyWallets,isOpen,createWallet,login,sendTransaction,signMessage,signTypedData,refreshUser,connectWallet}
+    if(pass&&!pass.eligible())pass=undefined
     proceed()
   })
   return <style>{`
@@ -374,6 +420,8 @@ function Bridge(){
 }
 function setup(){
   if(root)return
+  // Restoring a cached tab must not restore the player's approval.
+  window.addEventListener?.('pagehide',()=>{pass=undefined})
   // Only categorize a timeout. The public SDK remains the sole readiness
   // gate. Never store messages, account data, identifiers or callback URLs.
   window.addEventListener?.('message',e=>{
@@ -405,6 +453,7 @@ const connect=(status=()=>{})=>start(status,false)
 const check=()=>start(()=>{},true)
 async function logout(){
   session++
+  pass=undefined
   fail(pending,'Signed out.')
   if(current?.ready)await current.logout()
 }

@@ -28,6 +28,19 @@ const places={
   craps:['Craps','Pass line & field',Dice5,craps,0,-15.71],
   baccarat:['Baccarat','Punto banco',Diamond,baccarat,6.47,-15.71]
 }
+// The legacy simulator exists only on the development server with --practice.
+const classic=typeof window.__bayPractice==='function'
+if(!classic){
+  for(const [id,labels] of Object.entries({
+    derby:['Midnight Derby','Live racing · 3 min'],
+    poker:['Cipher Poker','Heads-up Kuhn'],
+    blackjack:['Blackjack','Dealer on 16'],
+    roulette:['Roulette','Low or high'],
+    slots:['Slots','Encrypted reels'],
+    craps:['Craps','Under or over 7'],
+    baccarat:['Baccarat','Point duel']
+  }))places[id].splice(0,2,...labels)
+}
 const ids=Object.keys(places)
 const $=s=>document.querySelector(s)
 const money=n=>n.toLocaleString('en-US')
@@ -70,6 +83,43 @@ export function resort(game,input,hero,shadow,sonic){
  game.ticks.push(sceneGuests.tick)
  let me=null,avatar=0,outfit=0,loungeTab="derby",roster=[],panel='',busy=false,requested=null,active='',mount,focused
  let toastTimer,newPlayer=true,lastSend=0,near,lastView=null,walletBusy=false
+ let vault,privateChips=null,venue=''
+ const chipText=()=>Number.isSafeInteger(privateChips)?money(privateChips):me?.wallet?'Encrypted':'Private'
+ function clearVault(){
+    const previous=vault
+    vault=null
+    privateChips=null
+    previous?.pair.sponsor?.end?.()
+    previous?.ready.then(service=>service.disconnect(),()=>{})
+    balance()
+ }
+ // Reuse one wallet-bound service across game visits. Its viewing key and
+ // approval remain in this page and never enter storage or the social socket.
+ async function openVault(pair,status){
+    if(net.wallet!==pair)throw Error('Reconnect your wallet to play.')
+    if(vault?.pair!==pair){
+       clearVault()
+       const entry=vault={pair,status}
+       const path='/relay.js'
+       entry.ready=import(path).then(m=>m.default({...pair,requiresSponsor:!classic||pair.requiresSponsor},
+         message=>entry.status?.(message)))
+       entry.ready.catch(()=>{if(vault===entry)clearVault()})
+    }
+    const entry=vault
+    entry.status=status
+    const service=await entry.ready
+    if(vault!==entry||net.wallet!==pair)throw Error('Reconnect your wallet to play.')
+    return service
+ }
+ function currentTab(id){
+    if(id==='tables')return
+    loungeTab=id
+    if(classic)return
+    const next=id==='proof'?'cup':id
+    if(next===venue)return
+    venue=next
+    if(net.online)net.request('venue',{id:venue})
+ }
  let returningFromPrivy=new URLSearchParams(location.search).has('privy_oauth_code')
  let focusAt=0,resetAngle,focusPoint,ownMesh=hero.root.children[0]
  const originalHero={...hero}
@@ -85,7 +135,7 @@ export function resort(game,input,hero,shadow,sonic){
  originalHero.mesh=ownMesh
  const hud=$('#interface')
  hud.insertAdjacentHTML('beforeend',`
-  <div id="bank-strip"><button id="profile" title="Profile and chip history" aria-label="Profile and chip history" class="glass"><i>${icon(UserRound)}</i><span><small id="myname">Guest</small><strong>${icon(Coins)}<span id="chips">…</span></strong></span></button>
+  <div id="bank-strip"><button id="profile" title="Profile and chips" aria-label="Profile and chips" class="glass"><i>${icon(UserRound)}</i><span><small id="myname">Guest</small><strong>${icon(Coins)}<span id="chips">…</span></strong></span></button>
   <button class="glass" id="online" title="Players and invites"><i></i><span>Connecting</span>${icon(UsersRound)}</button></div>
   <div id="live-marks"></div>
   <div id="play-dock">
@@ -121,9 +171,11 @@ export function resort(game,input,hero,shadow,sonic){
  function balance(){
     if(!me)return
     $('#myname').textContent=visitor()
-    $('#chips').textContent=money(me.chips)
-    $('#bay-stack span').textContent=me.chips<100?'Refill':money(me.chips)
-    $('#bay-stack').classList.toggle('needs-refill',me.chips<100)
+    $('#chips').textContent=classic?money(me.chips):chipText()
+    if(classic){
+       $('#bay-stack span').textContent=me.chips<100?'Refill':money(me.chips)
+       $('#bay-stack').classList.toggle('needs-refill',me.chips<100)
+    }
     $('#profile').classList.toggle('member',!!me.wallet)
  }
  function onlineText(){
@@ -137,22 +189,25 @@ export function resort(game,input,hero,shadow,sonic){
  const net=session({
     warn:toast,
     online(on,code){
+       if(on&&venue)net.request('venue',{id:venue})
+       if(!on&&code===4001&&vault){clearVault();if(active==='cup')close()}
        queueMicrotask(()=>{onlineText();if(code===4001)$('#online span').textContent='Reconnect'})
     },
     world(people,track){
        game.derbyStatus=track;roster=people;sceneGuests.update(people,me?.id);onlineText()
     },
     state(player,view){
+       if(vault&&net.wallet!==vault.pair){clearVault();if(active==='cup')close()}
        me=player;balance();setAvatar(me.avatar,me.outfit||0)
        if(active&&active!=='cup'&&active!==me.game&&mount){
           close();toast('Your seat expired while you were away. Choose a game to sit down again.')
        }
-       if(me.game&&active===me.game&&view){lastView=view;mount?.update(view)}
+       if(classic&&me.game&&active===me.game&&view){lastView=view;mount?.update(view)}
        if(newPlayer){
           newPlayer=false
           const id=ids.includes(gameLink)?gameLink:me.game
           if(id&&ids.includes(id)&&!game.layer)setTimeout(()=>{if(!panel)play(id,undefined,id==='cup'?new URLSearchParams(location.search).get('game')||'derby':'derby')},100)
-          if(returningFromPrivy&&id!=='cup'){returningFromPrivy=false;connectProfile()}
+          if(returningFromPrivy&&(!id||classic&&id!=='cup')){returningFromPrivy=false;connectProfile()}
        }
     }
  })
@@ -168,7 +223,7 @@ export function resort(game,input,hero,shadow,sonic){
    $('.bay-symbol').innerHTML=icon(symbol)
    $('#bay-back').hidden=!ids.includes(type)
    $('#bay-invite').hidden=type==='profile'
-   $('#bay-stack').hidden=type==='cup'||type==='profile'
+   $('#bay-stack').hidden=!classic||type==='cup'||type==='profile'
    $('#exit-play span').hidden=!ids.includes(type)
    body().replaceWith(Object.assign(document.createElement('div'),{className:'play-body'}))
    $('#exit-play').focus({preventScroll:true})
@@ -198,6 +253,8 @@ export function resort(game,input,hero,shadow,sonic){
    stopReplay?.()
    $('#bay-private')?.remove()
    mount?.destroy?.();mount=null
+   if(vault)vault.status=null
+   if(venue)currentTab('')
    if(active&&active!=='cup')net.request('leave')
    active='';game.playing=false;focused=null;game.pauseWorld=false
    hero.root.visible=shadow.visible=true
@@ -220,7 +277,7 @@ export function resort(game,input,hero,shadow,sonic){
  })
  screen.onpointerdown=e=>{if(e.target===screen&&!active)leave()}
  document.addEventListener('keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||walletBusy||$('#panel').open||$('#wallet-help')?.open)return
+    if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||walletBusy||$('#panel').open||$('#wallet-help')?.open||$('.mc-consent')?.open)return
     if(stopReplay){if(e.key==='Escape')stopReplay();return}
     if(e.key==='Escape'&&panel){e.preventDefault();leave();return}
     if(e.target.matches('input,textarea')||panel)return
@@ -262,15 +319,17 @@ export function resort(game,input,hero,shadow,sonic){
  }
  async function play(id,a=points.find(pt=>pt.id===id),initial='derby'){
     if(busy||active||!ids.includes(id))return
+    if(!classic&&id!=='cup'){initial=id;id='cup'}
     if(id!=='cup'&&!net.online){toast('Connecting to the resort. Try again shortly.');return}
     busy=true
     const [title,,sym,load]=places[id]
     const root=frame(id,title,id==='cup'?'Zama · Ethereum Sepolia':id==='derby'?'Mirage Bay':'Aurora Casino',sym)
-    const api={replay:playReplay,tab:id=>{loungeTab=id},practice:window.__bayPractice,world:game,now:net.now,me:()=>me,initial,close:()=>leave(),connect:login,
-       resumeLogin:id==='cup'&&returningFromPrivy,
+    const api={replay:playReplay,tab:currentTab,practice:window.__bayPractice,world:game,now:net.now,me:()=>me,initial,close:()=>leave(),connect:login,
+       resumeLogin:id==='cup'&&(returningFromPrivy||!!net.wallet),
+       balance:value=>{if(!classic&&root.isConnected&&vault){privateChips=value;balance()}},
        canSignOut:()=>window.bayAuth?.isLoggedIn()||!!net.me?.wallet,signOut,
        mode:practice=>{if(root.isConnected)$('#play-sub').textContent=practice?'Hardhat · Local simulation':'Zama · Ethereum Sepolia'},
-       chain:async(...args)=>{const path='/relay.js';return (await import(path)).default(...args)},
+       chain:openVault,
        sound:s=>sonic[s]?.(),
        async send(action){
           if(busy||active!==id||!root.isConnected)return false
@@ -431,6 +490,7 @@ export function resort(game,input,hero,shadow,sonic){
       const pair=await window.bayAuth.connect(status)
       status('Approve the Mirage Bay sign-in message in your wallet. No gas is needed.')
       await net.login(pair)
+      if(venue)net.request('venue',{id:venue})
       toast('Wallet connected')
       return pair
     }catch(e){
@@ -441,10 +501,12 @@ export function resort(game,input,hero,shadow,sonic){
  async function signOut(){
     if(walletBusy)return
     walletBusy=true
+    clearVault()
     try{
       await waitForPrivy()
       await window.bayAuth.logout()
       await net.logout()
+      if(venue)net.request('venue',{id:venue})
     }finally{walletBusy=false}
  }
  async function connectProfile(){
@@ -459,18 +521,20 @@ export function resort(game,input,hero,shadow,sonic){
     const pics=sceneGuests.portraits()
     const actionName=id=>places[id]?.[0]||'Free roam'
     let look=who.avatar
-    b.innerHTML=`<section class="account"><div class="tabrow"><button data-tab="player" class="${tab==='player'?'sel':''}">${icon(UserRound)} My player</button><button data-tab="club" class="${club?'sel':''}">${icon(Flag)} Club</button><button data-tab="online" class="${users?'sel':''}">${icon(UsersRound)} Online · ${roster.length}</button></div>
+    b.innerHTML=`<section class="account"><div class="tabrow"><button data-tab="player" class="${tab==='player'?'sel':''}">${icon(UserRound)} My player</button>${classic?`<button data-tab="club" class="${club?'sel':''}">${icon(Flag)} Club</button>`:''}<button data-tab="online" class="${users?'sel':''}">${icon(UsersRound)} Online · ${roster.length}</button></div>
     ${club?'<div id="club-panel"></div>':users?`<div class="roster">${roster.map((u,i)=>`<div><img src="${pics[u.avatar]}" alt=""><strong data-person="${i}"></strong><span>${actionName(u.game)}</span></div>`).join('')}</div><button class="solid" id="copy-bay">${icon(Copy)} Copy invite link</button>`:`
       <div class="purse">
+      ${!classic?`<div><small>ZAMA CHIPS</small><strong>${icon(Coins)} ${chipText()}</strong></div>
+      <div class="balance-actions"><button id="open-vault">${icon(LockKeyhole)} Open vault</button></div></div>`:`
       <div><small>PLAY CHIPS</small><strong>${icon(Coins)} ${money(who.chips)}</strong></div>
       <div class="balance-actions"><button id="history">${icon(Activity)} History</button>${who.chips<100?`<button id="refill">${icon(RefreshCw)} Refill</button>`:''}</div></div>
-      <section id="receipt-list" hidden>${who.activity.length?who.activity.map(row=>`<div><span>${actionName(row.game)}</span><span>${new Date(row.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span><strong class="${row.amount>0?'gain':''}">${row.amount>0?'+':''}${money(row.amount)}</strong></div>`).join(''):'Play a round to see your chip history here.'}</section>
+      <section id="receipt-list" hidden>${who.activity.length?who.activity.map(row=>`<div><span>${actionName(row.game)}</span><span>${new Date(row.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span><strong class="${row.amount>0?'gain':''}">${row.amount>0?'+':''}${money(row.amount)}</strong></div>`).join(''):'Play a round to see your chip history here.'}</section>`}
       <form id="editplayer"><label for="handle">Display name</label><input id="handle" type="text" maxlength="16" required autocomplete="off">
       <span>Character</span>
       <div class="looks">${pics.map((data,i)=>`<button type="button" class="${i===look?'chosen':''}" aria-label="Character ${i+1}" data-portrait="${i}"><img src="${data}" alt=""></button>`).join('')}</div>
       <button class="solid" type="submit">${icon(Check)} Save player</button></form>
       <button id="auth" class="member-btn">${who.wallet?icon(LogOut)+' Sign out · '+who.wallet.slice(0,6)+'…'+who.wallet.slice(-4):icon(Wallet)+' Sign in with Privy'}</button>
-      <p class="member-note">${who.wallet?'Signed in to a wallet profile.':'Sign in by email or wallet for a separate profile.'} Play chips have no cash value. Encrypted chips are separate in the Zama Lounge.</p>`}
+      <p class="member-note">${who.wallet?'Signed in to a wallet profile.':'Sign in by email or wallet for a separate profile.'} ${classic?'Practice chips are separate from the Zama vault.':'All seven games share one encrypted Sepolia balance. Previous practice chips stay archived.'} Chips have no cash value.</p>`}
       </section>`
     b.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>profile(btn.dataset.tab))
     if(club){
@@ -482,7 +546,8 @@ export function resort(game,input,hero,shadow,sonic){
        bind('#copy-bay',share);return
     }
     $('#handle').value=who.name
-    bind('#history',()=>$('#receipt-list').hidden=!$('#receipt-list').hidden)
+    if(!classic)bind('#open-vault',()=>play('cup'))
+    else bind('#history',()=>$('#receipt-list').hidden=!$('#receipt-list').hidden)
     if($('#refill'))bind('#refill',async()=>{if(await net.request('refill'))profile()})
     b.querySelectorAll('[data-portrait]').forEach(btn=>btn.onclick=()=>{
       $('.looks .chosen').classList.remove('chosen');btn.classList.add('chosen');look=Number(btn.dataset.portrait)

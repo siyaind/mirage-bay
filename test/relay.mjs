@@ -68,6 +68,11 @@ function scenario(t,{prior=false,paid=false}={}){
         }
         return abi.encodeFunctionResult(call.name,answer(call))
       }
+      case 'eth_getTransactionByHash':return {
+        hash:params[0],transactionIndex:'0x0',blockNumber:block.number,blockHash:block.hash,
+        from:address,to:target,chainId:state.chain,gas:'0x100',gasPrice:'0x1',nonce:'0x1',
+        value:'0x0',input:state.sent.at(-1).data,v:'0x1b',r:handle(1),s:handle(2),...state.transaction
+      }
       case 'eth_getTransactionReceipt':return {
         transactionHash:params[0],transactionIndex:'0x0',blockNumber:block.number,blockHash:block.hash,
         from:address,to:target,gasUsed:'0x100',cumulativeGasUsed:'0x100',effectiveGasPrice:'0x1',
@@ -88,7 +93,8 @@ function scenario(t,{prior=false,paid=false}={}){
     if(state.cancel)throw Object.assign(Error('Declined'),{code:4001})
     return handle(500+state.sent.length)
   }
-  state.open=()=>connect({address,provider,sponsor:paid?undefined:sponsor},s=>state.status.push(s))
+  state.open=options=>connect({address,provider,sponsor:paid?undefined:sponsor,...options},s=>state.status.push(s))
+  state.sponsor=sponsor
   return state
 }
 
@@ -103,6 +109,30 @@ test('relay reads a fresh profile at one Sepolia block and gets start chips with
   assert.ok(s.calls.every(call=>call.tag===block.number))
   assert.deepEqual(await service.decrypt(fresh),{balance:10000})
   assert.ok(!s.methods.includes('eth_signTypedData_v4'))
+})
+
+test('sponsor-only play gates every send, rejects substituted calldata and invalidates a disconnected session',async t=>{
+  const s=scenario(t)
+  const reader=await s.open({requiresSponsor:true,sponsor:undefined})
+  await assert.rejects(reader.topUp(),/Read-only/)
+  await assert.rejects(reader.spin(10),/Read-only/)
+  let active=false
+  Object.assign(s.sponsor,{info:()=>({active}),begin:()=>{active=true},end:()=>{active=false}})
+  const service=await s.open({requiresSponsor:true})
+  await assert.rejects(service.pokerJoin(),/Enable gasless/)
+  await assert.rejects(service.quick(0,0,50),/Enable gasless/)
+  service.beginSession()
+  await service.pokerJoin()
+  assert.equal(service.sessionInfo().active,true)
+  s.transaction={input:abi.encodeFunctionData('pokerJoin')}
+  await assert.rejects(service.topUp(),/could not be confirmed/)
+  assert.equal(service.sessionInfo().active,false)
+  service.beginSession()
+  service.disconnect()
+  assert.throws(()=>service.beginSession(),/disconnected/)
+  await assert.rejects(service.pokerJoin(),/disconnected/)
+  assert.equal(s.sent.length,2)
+  assert(!s.methods.includes('eth_sendTransaction'))
 })
 
 test('a lagging RPC retries the whole snapshot without repeating the confirmed action',async t=>{
@@ -233,6 +263,10 @@ test('relay binds inputs to the sender, hides crowd and rival handles, and verif
   const result=await service.decrypt(snapshot)
   assert.equal(result.balance,10100)
   assert.equal(result.verified,true)
+  assert.equal(service.visibleView({...snapshot,entrants:19}),result)
+  assert.equal(service.visibleView({...snapshot,balance:handle(999)}),null)
+  service.hide()
+  assert.equal(service.visibleView(snapshot),null)
   assert.equal(result.winner,2)
   assert.deepEqual(result.ticket,{horse:2,stake:100,payout:200})
   assert.deepEqual(result.poker,{card:2,outcome:2,payout:150})
@@ -249,4 +283,9 @@ test('relay binds inputs to the sender, hides crowd and rival handles, and verif
   s.verified=false
   await assert.rejects(service.decrypt(snapshot),/Winner proof rejected/)
   assert.equal(s.methods.filter(m=>m==='eth_signTypedData_v4').length,1)
+  s.verified=true
+  service.endSession()
+  assert.equal(service.visibleView(snapshot),null)
+  await service.decrypt(snapshot)
+  assert.equal(s.methods.filter(m=>m==='eth_signTypedData_v4').length,2)
 })
