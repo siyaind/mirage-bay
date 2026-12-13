@@ -54,11 +54,17 @@ const waitForPrivy=()=>{
  if(loadingPrivy)return loadingPrivy
  loadingPrivy=new Promise((resolve,reject)=>{
    const script=document.createElement('script')
+   if(!document.querySelector('link[rel=preconnect][href="https://auth.privy.io"]')){
+     const hint=document.createElement('link')
+     hint.rel='preconnect';hint.href='https://auth.privy.io'
+     document.head.append(hint)
+   }
    const error=()=>{
      clearTimeout(timer)
+     loadingPrivy=null
      reject(Object.assign(Error('Could not load sign-in. Please refresh the game.'),{code:'MB-LOAD'}))
    }
-   const timer=setTimeout(error,30000)
+   const timer=setTimeout(error,45000)
    script.src='/privy.js';script.onload=()=>{clearTimeout(timer);window.bayAuth?resolve():error()}
    script.onerror=error
    document.head.append(script)
@@ -264,7 +270,7 @@ export function resort(game,input,hero,shadow,sonic){
    body().replaceChildren();input.paused=false;$('#view').focus({preventScroll:true})
  }
  function leave(home=false){
-   if(!panel||walletBusy)return
+   if(!panel||walletBusy&&!window.bayAuth?.cancelWait?.())return
    if(active==='poker'&&lastView?.phase==='hand'&&!confirm('Leave the hand and fold?'))return
    if(home){end();menu()}else close()
  }
@@ -419,7 +425,13 @@ export function resort(game,input,hero,shadow,sonic){
     try{
       await waitForPrivy()
       if(!dialog.open)return
-      await window.bayAuth.check()
+      const cancel=()=>window.bayAuth.cancelWait?.()
+      dialog.addEventListener('close',cancel,{once:true})
+      try{
+        await window.bayAuth.check(status=>{
+          if(dialog.open)result.querySelector('p').textContent=status
+        })
+      }finally{dialog.removeEventListener('close',cancel)}
       if(!dialog.open)return
       result.innerHTML=`<h2 id="wallet-help-title">Privy is ready</h2>
         <p>The secure wallet window responded. Choose <strong>Connect wallet</strong> in the lounge to continue. Use your original email if prompted.</p>
@@ -448,7 +460,9 @@ export function resort(game,input,hero,shadow,sonic){
       ['Wallet connection delayed','Privy responded, but the wallet connection is still starting. Reload to check again.']:
       code==='MB-LOAD'?
       ['Privy didn’t load','Check your network connection and reload to try again.']:
-      ['Wallet window unavailable','The secure window at <strong>auth.privy.io</strong> didn’t respond. Try a clean Chrome profile or another network before requesting a code.']
+      code==='MB-REACH'?
+      ['Couldn’t reach Privy','The connection check to <strong>auth.privy.io</strong> failed. Try a mobile hotspot or a different network, then check again.']:
+      ['Wallet window unavailable','The secure window at <strong>auth.privy.io</strong> didn’t respond. Try a Chrome Guest window without extensions, then a different network. No email code is needed for this check.']
     dialog.querySelector('[data-result]').innerHTML=`
       <h2 id="wallet-help-title">${title}</h2>
       <p>${description}</p>
@@ -494,7 +508,7 @@ export function resort(game,input,hero,shadow,sonic){
       toast('Wallet connected')
       return pair
     }catch(e){
-      if(/^MB-(FRAME|WINDOW|ISOLATED|POLICY|SDK|LOAD|CREATE)$/.test(e?.code)&&!$('#wallet-help')?.open)walletHelp(e.code)
+      if(/^MB-(FRAME|REACH|WINDOW|ISOLATED|POLICY|SDK|LOAD|CREATE)$/.test(e?.code)&&!$('#wallet-help')?.open)walletHelp(e.code)
       throw e
     }finally{walletBusy=false}
  }

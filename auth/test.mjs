@@ -28,7 +28,7 @@ function request(functionName,args=[]){
   return {to:cup,data:utils.encodeFunctionData({abi,functionName,args})}
 }
 function scenario({ready=true,present=true,linked=true,sponsored=false,tee=true,external=false,onCreate,
-                   isolated=false,missingFrame=false,
+                   isolated=false,missingFrame=false,fetch,
                    send=async()=>({hash})}={}){
   const events=[]
   const transactions=[]
@@ -102,7 +102,7 @@ function scenario({ready=true,present=true,linked=true,sponsored=false,tee=true,
   const listeners={},frame={}
   const addEventListener=(type,handler)=>{listeners[type]=handler}
   const app={window:{addEventListener,crossOriginIsolated:isolated},require:id=>mods[id],setTimeout,clearTimeout,
-    Date:{now:()=>clock.now},
+    Date:{now:()=>clock.now},fetch,AbortSignal,
     location:{origin:'https://example.test'},__PRIVY_GAME__:{address:cup,abi},__PRIVY_SPONSOR__:sponsored,
     document:{addEventListener,querySelector:()=>missingFrame?null:{contentWindow:frame},createElement:()=>({}),body:{append(){}}}}
   vm.runInNewContext(code,app)
@@ -145,10 +145,62 @@ test('wallet check diagnostics distinguish loading, blocked frames and slow conn
     s.listeners.securitypolicyviolation({...policy,disposition:'report'})
     if(code==='MB-SDK')s.listeners.message({...reply,source:s.frame})
     if(code==='MB-POLICY')s.listeners.securitypolicyviolation(policy)
-    t.mock.timers.tick(30000)
+    t.mock.timers.tick(60000)
     await assert.rejects(check,e=>e.code===code)
     assert.deepEqual(s.events,[])
   }
+})
+test('a late secure frame can finish during Privy retries without an early login or reload',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const s=scenario({present:false,linked:false}),progress=[]
+  s.wallets.ready=false
+  const check=s.client.check(text=>progress.push(text))
+  t.mock.timers.tick(42000)
+  assert.match(progress.at(-1),/retries/)
+  assert.deepEqual(s.events,[])
+  s.wallets.ready=true
+  s.refresh()
+  await check
+  assert.deepEqual(s.events,[])
+  assert.equal(s.client.cancelWait(),false)
+})
+test('the optional public connectivity check sends no credentials and never authorizes login',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const reachable of [true,false]){
+    const requests=[]
+    const s=scenario({present:false,linked:false,fetch:async(url,options)=>{
+      if(url==='/')return {ok:false}
+      requests.push({url,options})
+      if(!reachable)throw Error('network')
+      return {type:'opaque',status:0}
+    }})
+    s.wallets.ready=false
+    const job=s.client.check()
+    t.mock.timers.tick(11000)
+    await new Promise(setImmediate)
+    assert.equal(requests.length,1)
+    const [{url,options}]=requests
+    assert.match(url,/^https:\/\/auth\.privy\.io\/apps\/[a-z0-9]+\/embedded-wallets$/)
+    assert.equal(options.method,'HEAD')
+    assert.equal(options.credentials,'omit')
+    assert.equal(options.referrerPolicy,'no-referrer')
+    t.mock.timers.tick(45000)
+    await assert.rejects(job,e=>e.code===(reachable?'MB-FRAME':'MB-REACH'))
+    assert.deepEqual(s.events,[])
+  }
+})
+test('cancelling a slow wallet window never starts a delayed login',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const s=scenario({present:false,linked:false})
+  s.wallets.ready=false
+  const job=s.client.connect()
+  t.mock.timers.tick(14000)
+  assert.equal(s.client.cancelWait(),true)
+  await assert.rejects(job,/cancelled/)
+  s.wallets.ready=true
+  s.refresh()
+  t.mock.timers.tick(60000)
+  assert.deepEqual(s.events,[])
 })
 test('a missing frame blocks the email prompt and a walletless session, then allows retry',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
@@ -157,7 +209,7 @@ test('a missing frame blocks the email prompt and a walletless session, then all
     s.wallets.ready=false
     const first=s.client.connect()
     s.refresh()
-    t.mock.timers.tick(13000)
+    t.mock.timers.tick(56000)
     await assert.rejects(first,e=>e.code==='MB-FRAME')
     const retry=s.client.connect()
     assert.deepEqual(s.events,[])

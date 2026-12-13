@@ -22,9 +22,12 @@ Open [the local wallet check](http://localhost:3000/?play=cup&checkWallet=1) wit
 | MB-POLICY | The browser reported a page policy blocking the Privy frame. Check the deployed site's allowed frame origins. |
 | MB-ISOLATED | The page enforces cross-origin isolation or a restrictive embedder policy and Privy did not respond. Check the host's response headers and test on the configured localhost origin. |
 | MB-WINDOW | The expected secure wallet frame was missing. Test in a fresh browser profile. |
-| MB-FRAME | The wallet frame did not answer in time. Check the exact app origin, any surrounding frames, network filters and browser extensions. |
+| MB-REACH | A separate connection check to the public wallet URL failed too. Try another network or a mobile hotspot. |
+| MB-FRAME | The wallet frame did not answer in time. Try a Chrome Guest window to isolate extensions, then check network filters and the exact app origin. |
 | MB-SDK | The frame answered but the SDK is still waiting on wallet initialization. Refresh to retry. |
 | MB-CREATE | Authentication completed but wallet creation was not confirmed. Reconnect with the same account so the bridge can refresh linked wallets. |
+
+The bridge allows 55 seconds for the wallet window so Privy's own handshake retries can finish. After 10 seconds without a reply, it checks reachability with a credentialless HEAD request to the public frame URL. The check sends no wallet or account data. Only the SDK's readiness signal can unlock the sign-in flow.
 
 The browser shows the category locally. Share only the MB code and whether the check ran embedded or in a browser tab. Keep personal details and account messages private. Open the game directly when possible. Privy's framing policy applies to every ancestor. Keep the origin list restricted to the domains you control.
 

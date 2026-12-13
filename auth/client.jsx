@@ -175,6 +175,7 @@ function nativePair(address){
 function cleanup(job){
   if(job!==pending)return false
   clearTimeout(job.timeout)
+  clearTimeout(job.slow)
   clearTimeout(job.dismiss)
   clearTimeout(job.refresh)
   clearTimeout(job.connector)
@@ -193,7 +194,8 @@ function deadline(job,ms,text){
 // after its secure frame has responded. The login modal itself can be ready
 // much earlier. Never start an email flow bound to a missing wallet frame.
 let frameReplied=false,policyBlocked=false,isolated=window.crossOriginIsolated===true
-const walletWindow=()=>document.querySelector('iframe[src^="https://auth.privy.io/apps/'+appId+'/embedded-wallets"]')?.contentWindow
+const frameUrl='https://auth.privy.io/apps/'+appId+'/embedded-wallets'
+const walletWindow=()=>document.querySelector('iframe[src^="'+frameUrl+'"]')?.contentWindow
 async function checkPagePolicy(){
   // A host can require cross-origin opt-in even without a matching opener
   // policy. Inspect only this page's policy, without any callback parameters.
@@ -205,20 +207,45 @@ async function checkPagePolicy(){
   }catch{/* Defer to Privy's readiness signal. */}
 }
 function walletIssue(job){
+  if(!job||pending!==job)return
   if(policyBlocked)return fail(job,'This page blocked the secure Privy wallet window.','MB-POLICY')
   if(!current?.ready)return fail(job,'Privy did not finish loading.','MB-LOAD')
   if(frameReplied)return fail(job,'Privy responded, but wallet setup is still waiting.','MB-SDK')
   if(!walletWindow())return fail(job,'Privy’s wallet window is missing.','MB-WINDOW')
   if(isolated)return fail(job,'The wallet window did not respond on this isolated page.','MB-ISOLATED')
+  if(job.unreachable)return fail(job,'This browser could not reach the Privy wallet service.','MB-REACH')
   return fail(job,'The secure Privy wallet window did not respond.','MB-FRAME')
 }
+async function slowFrame(job){
+  if(pending!==job||!job.checking||current?.readyWallets)return
+  if(policyBlocked||isolated)return walletIssue(job)
+  job.status('Privy is taking longer to connect. Keep this tab open while the secure window retries…')
+  if(frameReplied||typeof fetch!=='function')return
+  // A credentialless HEAD to the public frame endpoint can identify a
+  // network failure. An opaque response is never accepted as wallet readiness.
+  try{
+    await fetch(frameUrl,{method:'HEAD',credentials:'omit',mode:'no-cors',
+      referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(8000)})
+  }catch{
+    if(pending!==job||!job.checking||current?.readyWallets||frameReplied)return
+    job.unreachable=true
+    job.status('The connection check to auth.privy.io failed. Privy is still retrying. Check your network or try a mobile hotspot.')
+  }
+}
 function waitForWalletFrame(job){
-  if(current.readyWallets)return false
+  if(current.readyWallets){
+    clearTimeout(job.slow)
+    job.checking=false
+    return false
+  }
   if(!job.checking){
     job.checking=true
     job.status('Checking the secure Privy wallet connection…')
     clearTimeout(job.timeout)
-    job.timeout=setTimeout(()=>walletIssue(job),12000)
+    // Privy 3.53 retries its handshake for ~40 seconds after the frame
+    // loads. A slow script download precedes that window on a new profile.
+    job.slow=setTimeout(()=>slowFrame(job),10000)
+    job.timeout=setTimeout(()=>walletIssue(job),55000)
   }
   return true
 }
@@ -430,8 +457,10 @@ function setup(){
       frameReplied=true
   })
   document.addEventListener?.('securitypolicyviolation',e=>{
-    if(e.disposition==='enforce'&&e.effectiveDirective==='frame-src'&&/^https:\/\/auth\.privy\.io(\/|$)/.test(e.blockedURI))
+    if(e.disposition==='enforce'&&e.effectiveDirective==='frame-src'&&/^https:\/\/auth\.privy\.io(\/|$)/.test(e.blockedURI)){
       policyBlocked=true
+      if(pending?.checking)walletIssue(pending)
+    }
   })
   const container=document.createElement('div')
   container.id='bay-privy'
@@ -444,17 +473,22 @@ function start(status,checkOnly){
   const job={stage:'starting',status,checkOnly}
   job.promise=new Promise((resolve,reject)=>Object.assign(job,{resolve,reject}))
   pending=job
-  if(checkOnly)checkPagePolicy()
-  job.timeout=setTimeout(()=>walletIssue(job),24000)
+  checkPagePolicy()
+  job.timeout=setTimeout(()=>walletIssue(job),45000)
   try{setup();proceed()}catch{fail(job,'Privy is unavailable. Please refresh.')}
   return job.promise
 }
 const connect=(status=()=>{})=>start(status,false)
-const check=()=>start(()=>{},true)
+const check=(status=()=>{})=>start(status,true)
+function cancelWait(){
+  if(pending?.stage!=='starting')return false
+  fail(pending,'Wallet connection cancelled.')
+  return true
+}
 async function logout(){
   session++
   pass=undefined
   fail(pending,'Signed out.')
   if(current?.ready)await current.logout()
 }
-window.bayAuth={connect,check,logout,isLoggedIn:()=>Boolean(current?.authenticated)}
+window.bayAuth={connect,check,cancelWait,logout,isLoggedIn:()=>Boolean(current?.authenticated)}
