@@ -1,0 +1,9 @@
+**/node_modules/
+**/dist/
+**/.tmp/
+test/
+fhe/
+.env*
+.bay-state*
+local-client.js
+server.mjs

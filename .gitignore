@@ -1,0 +1,14 @@
+node_modules/
+dist/
+fhe/cache/
+fhe/artifacts/
+fhe/fhevmTemp/
+.bay-state.json*
+.env*
+.priv*
+.vercel/
+*.log
+auth/.tmp/
+__pycache__/
+*.pyc
+.DS_Store

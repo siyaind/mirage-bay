@@ -1,0 +1,33 @@
+{
+  "name": "mirage-bay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix auth run build && node build.mjs",
+    "start": "node server.mjs",
+    "dev": "npm run build && npm start",
+    "test": "node --test test/*.mjs",
+    "install:local": "npm ci --prefix auth --no-audit --no-fund && npm ci --prefix fhe --no-audit --no-fund",
+    "practice": "npm --prefix fhe run compile && npm run build && node server.mjs --practice",
+    "test:vault": "npm --prefix fhe run compile && node test/run-vault.cjs",
+    "verify": "npm run build && npm run test:all && npm run test:vault",
+    "test:all": "npm test && npm --prefix auth test && npm --prefix fhe test",
+    "local": "npm ci --no-audit --no-fund && npm run install:local && npm run practice"
+  },
+  "dependencies": {
+    "@fontsource-variable/outfit": "5.2.8",
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "ethers": "^6.17.0",
+    "ioredis": "^6.1.1",
+    "lucide": "0.552.0",
+    "three": "0.180.0",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

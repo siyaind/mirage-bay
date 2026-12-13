@@ -1,0 +1,84 @@
+.ss-machine{
+  --cell:clamp(72px,22vw,122px);
+  --trim:linear-gradient(154deg,#ffeec0 4%,#feb651 28%,#be6d2f 44%,#ffde7a 58%,#fff5b3 76%,#d78840 94%);
+  --plate:linear-gradient(90deg,#21163c 0%,#423064 49%,#21163c 100%);
+  isolation:isolate;position:relative;overflow:hidden;
+  color:#fff6ef;text-align:center;
+  padding:18px clamp(10px,4vw,34px) 20px;
+  background:radial-gradient(ellipse at 50% 0,#a84b9c55,transparent 58%),radial-gradient(ellipse at 50% 86%,#421e54,#241943 63%,#15152f);
+  box-shadow:inset 0 0 70px #171330aa;
+}
+.ss-machine::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:repeating-conic-gradient(from 181deg at 50% 40%,#ffd7880b 0deg 1deg,transparent 1deg 8deg);
+  mask-image:linear-gradient(black 18%,transparent 94%);
+}
+.ss-marquee{margin:0 auto 14px;display:flex;align-items:center;justify-content:center;gap:16px;max-width:630px}
+.ss-marquee strong{transform:skew(-9deg);font-size:clamp(24px,6vw,42px);line-height:1;font-weight:900;text-transform:uppercase;letter-spacing:-.045em;white-space:nowrap;color:#fff4b6;text-shadow:0 2px 0 #f68449,0 4px #932853,0 1px 20px #ff914999}
+.ss-marquee em{font-style:normal;color:#ffe3f4;text-shadow:0 2px #ff38a8,0 4px #922553,0 0 20px #ff38a8;letter-spacing:-.03em}
+.ss-marquee i{flex:1;max-width:103px;height:17px;background:repeating-linear-gradient(to bottom,#ffe791 0 2px,transparent 2px 7px);filter:drop-shadow(0 1px 6px #ffa355);clip-path:polygon(0 0,100% 0,100% 100%,40% 100%)}
+.ss-marquee i:last-child{transform:scaleX(-1)}
+.ss-frame{
+  position:relative;background:var(--trim);padding:11px;
+  max-width:638px;margin:auto;border-radius:26px;
+  box-shadow:0 0 0 2px #613548,0 6px 0 #6d3451,0 0 35px #ff9a5530;
+}
+.ss-frame::before{
+  position:absolute;content:"";inset:0;
+  background:radial-gradient(circle,#fffee9 1.8px,#fff0ab 2.4px,transparent 3.1px) center top/20px 11px repeat-x,radial-gradient(circle,#fffee9 1.8px,#fff0ab 2.4px,transparent 3.1px) center bottom/20px 11px repeat-x;
+  border-radius:inherit;pointer-events:none
+}
+.ss-grid{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:2px;
+  position:relative;background:linear-gradient(#4d2765,#ec88cc 36%,#fece8c 62%,#502559);
+  border:4px solid #38184d;border-radius:18px;box-shadow:0 0 0 2px #9f4349;
+}
+.ss-grid::before,.ss-grid::after{content:"";position:absolute;z-index:3;top:50%;border:12px solid transparent;border-left:14px solid #ffe791;filter:drop-shadow(1px 0 5px #fa3a76)}
+.ss-grid::before{left:-5px;transform:translateY(-50%)}
+.ss-grid::after{right:-5px;transform:translateY(-50%) rotate(180deg)}
+.ss-reel{height:calc(var(--cell)*1.72);background:var(--plate);position:relative;overflow:hidden}
+.ss-reel:first-child{border-radius:14px 0 0 14px}
+.ss-reel:last-child{border-radius:0 14px 14px 0}
+.ss-reel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,#0d0d28 0%,#17112da8 19.5%,#ffb464 20.4%,#ff54ae55 21%,transparent 25%,transparent 75%,#ff54ae55 79%,#ffb464 79.6%,#17112da8 80.5%,#0d0d28 100%);box-shadow:inset 12px 0 16px -14px #0d0826,inset -12px 0 16px -14px #0d0826}
+.ss-reel div{height:var(--cell);position:relative;top:calc(var(--cell)*-.64);display:grid;place-items:center}
+.ss-reel svg{display:block;width:min(83%,var(--cell));height:96%;filter:drop-shadow(0 5px 0 #1e112a99) drop-shadow(0 0 14px #ff699533)}
+.ss-reel.ss-match{background:radial-gradient(ellipse at center,#00695a 0%,#1e364a 80%)}
+.ss-status{position:relative;font-size:clamp(15px,3vw,18px);color:#ffdf94;font-weight:600;margin:19px 0 14px;line-height:1.23;font-variant-numeric:tabular-nums}
+.ss-win .ss-status{color:#78fbd4;text-shadow:0 0 19px #43ef9b99}
+.ss-win .ss-frame{box-shadow:0 0 21px #ffd969aa,0 0 62px #ffc15855}
+@media(prefers-reduced-motion:no-preference){
+  .ss-win .ss-match svg{animation:ss-celebrate .5s ease-out 2}
+  .ss-win .ss-frame::before{animation:ss-bulbs .65s alternate 8}
+  @keyframes ss-celebrate{50%{transform:scale(1.1) rotate(6deg)}}
+  @keyframes ss-bulbs{50%{opacity:.3}100%{filter:drop-shadow(0 0 7px white)}}
+}
+.ss-controls,.ss-pays{max-width:638px;margin:auto;display:flex;align-items:center;gap:16px}
+.ss-stakes{display:flex;gap:clamp(4px,1vw,9px);justify-content:space-between;flex:1}
+.ss-stakes button{font-weight:650;font-size:15px;width:clamp(38px,6.1vw,51px);aspect-ratio:1;border:2px dashed #bdabe0a5;border-radius:100%;background:#4e3968;color:#fff;box-shadow:inset 0 0 0 3px #574576,inset 0 0 0 4px #9572a3,0 3px 0 #180b2c}
+.ss-stakes button[aria-pressed=true]{background:#ffd281;color:#461931;border-color:#944930;box-shadow:inset 0 0 0 3px #ffc571,inset 0 0 0 4px #fa9a57,0 3px 0 #bb6041,0 0 15px #ffd67844}
+.ss-machine button:not(:disabled):hover{filter:brightness(1.15)}
+.ss-machine button:disabled{opacity:.49;cursor:default}
+.ss-machine button[aria-pressed=true]:disabled{opacity:.85}
+.ss-spin{display:flex;align-items:center;justify-content:center;gap:9px;flex:0 0 34%;height:52px;border-radius:16px;font-size:20px;font-weight:800;background:var(--trim);border:1px solid #fff3ab;box-shadow:0 3px 0 #bd6546,0 0 23px #ffb76433;color:#3b1a31;letter-spacing:-.02em}
+.ss-spin svg{width:22px;height:22px}
+.ss-pays{gap:0;margin-top:23px;padding:11px 0;border-top:1px solid #ffe4b12c;justify-content:space-between}
+.ss-pays div{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:#ffe5af}
+.ss-pays svg{width:29px;height:29px}
+.ss-machine p{font-size:13px;color:#d8cce4;line-height:1.4;margin:0 auto;text-wrap:balance}
+@media(max-width:680px){
+ .ss-machine{padding:15px 12px}
+ .ss-controls{display:grid;gap:13px}
+ .ss-stakes{gap:4px;justify-content:space-evenly}
+ .ss-stakes button{width:min(12vw,49px);font-size:13px}
+ .ss-spin{height:46px;font-size:18px}
+ .ss-pays{margin-top:18px;padding:8px 0}
+ .ss-pays div{flex-direction:column;gap:1px;font-size:13px}
+ .ss-pays svg{width:25px;height:25px}
+ .ss-machine p{font-size:12px}
+ .ss-marquee{gap:8px}
+ .ss-grid::before,.ss-grid::after{border-width:8px}
+}
+@media(max-height:700px) and (min-width:681px){
+ .ss-machine{--cell:clamp(62px,14vh,93px);padding-block:13px}
+ .ss-marquee strong{font-size:31px}
+}

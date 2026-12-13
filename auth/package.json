@@ -1,0 +1,19 @@
+{
+  "name": "mirage-bay-privy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "@privy-io/react-auth": "3.53.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.57.17"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}
