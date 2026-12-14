@@ -1,6 +1,5 @@
 // Spectator checks are read-only. Gameplay needs an explicit wallet connection.
 // No pick, chip amount, clear result or re-encryption key goes to the game server.
-import {inspectPlay as inspect} from './execution.js'
 import records from './records.cjs'
 import {verifySponsoredReceipt} from './sponsored-receipt.js'
 import {BrowserProvider, JsonRpcProvider, Contract, ContractFactory, getAddress, hexlify,
@@ -364,6 +363,4 @@ export async function verifyPublicRecord(record,readProvider){
   }finally{if(!readProvider)provider.destroy()}
 }
 
-export function inspectPlay(hash,expected){
-  return inspect(hash,expected,null,null,expected?()=>fhe(()=>{}):null)
-}
+export {inspectPlay} from './execution.js'

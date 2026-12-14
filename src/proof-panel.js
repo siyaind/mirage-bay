@@ -55,7 +55,7 @@ export function enablePanel(host){
    input.hidden=!gas
    find('[data-inspect-head]').textContent=gas?'Who paid the network fee?':'Trace an encrypted result'
    find('[data-inspect-hint]').textContent=gas?'Paste a Mirage Bay transaction hash to trace the play and check its gas payment. Your latest play appears here automatically.':'Pick a real Sepolia example. Check the game code, Zama draws and encrypted result without signing in.'
-   find('[data-inspect-limit]').textContent=gas?'A paymaster confirms sponsorship. Direct transactions use the sender’s gas. This check is free.':'Confidential results stay sealed. For outputs already made public, we also check the Zama signature.'
+   find('[data-inspect-limit]').textContent=gas?'A paymaster confirms sponsorship. Direct transactions use the sender’s gas. This check is free.':'We check the encrypted calculation and whether public decryption is blocked. No private values are opened.'
  }
  for(const page of pages)page.onclick=()=>select(page.dataset.proofAction)
  game.onchange=input.oninput=clear
@@ -73,8 +73,7 @@ export function enablePanel(host){
      const r=await (await import(path)).inspectPlay(hash,expected)
      if(request!==revision)return
      result.classList.add(gas&&!r.paymaster?'vc-paid':'vc-good')
-     result.textContent=r.name+' · '+(gas?(r.paymaster?'Paymaster confirmed':'Direct transaction · sender paid gas'):'Encrypted execution verified')+' · Block '+r.block+'. '+r.description
-     if(r.signed)result.textContent+=' Signed result · '+r.signed+'.'
+     result.textContent=r.name+' · '+(gas?(r.paymaster?'Paymaster confirmed':'Direct transaction · sender paid gas'):'Encrypted execution verified · Public decryption blocked')+' · Block '+r.block+'. '+r.description
      link.href='https://sepolia.etherscan.io/tx/'+r.hash
      link.hidden=false
    }catch(e){

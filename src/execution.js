@@ -2,9 +2,9 @@
 // plaintext, game backend, receipt-specific URLs or wallet requests here.
 import {Contract, Interface, JsonRpcProvider, isHexString, keccak256} from 'ethers'
 import {verifySponsoredReceipt, sponsoredGameCalls} from './sponsored-receipt.js'
-import {publicOutcome} from './public-outcome.js'
 import {examples,dealHash} from './examples.js'
 
+const aclAddress='0xf0Ffdc93b7E186bC2f8CB3dAA75D86d1930A433D'
 const executor='0x92c920834ec8941d2c77d188936e1f7a6f49c127'
 const host=new Interface([
  'event FheRand(address indexed caller,uint8 randType,bytes16 seed,bytes32 result)',
@@ -87,7 +87,7 @@ async function inspectPoker(provider,cup,move){
    requireMatch(start.phase===2n&&start.cardA===h.cardA&&start.cardB===h.cardB)
    graph(deal.receipt,cup.target).draws([h.cardA,h.cardB])
  }
- return {name:'Cipher Poker',description:example?'Two encrypted draws feed both hidden cards and both showdown results.':'Both encrypted cards feed the showdown results and payouts.',handles:[h.outcomeA]}
+ return {name:'Cipher Poker',description:example?'Two encrypted draws feed both hidden cards and both showdown results.':'Both encrypted cards feed the showdown results and payouts.',handles:[h.outcomeA,h.outcomeB,h.cardA,h.cardB,h.payoutA,h.payoutB]}
 }
 
 async function inspectDraw(cup,move){
@@ -101,10 +101,18 @@ async function inspectDraw(cup,move){
  requireMatch(event.length===1&&(spin||event[0].args.game===r.game))
  const handles=spin?[r.a,r.b,r.c]:r.game>=2n?[r.first,r.second]:[r.first]
  verifyTrace(receipt,cup.target,handles,r.payout,balance,r.stake)
- return {name,handles,description:(handles.length===1?'One encrypted draw feeds':handles.length+' encrypted draws feed')+' the payout and balance update.'}
+ return {name,handles:[...handles,r.payout,r.stake,...(spin?[]:[r.side])],description:(handles.length===1?'One encrypted draw feeds':handles.length+' encrypted draws feed')+' the payout and balance update.'}
 }
 
-export async function inspectPlay(hash,expected,source,manifest,getInstance){
+// No public-decrypt call or wallet signature. A public handle fails the privacy check.
+export async function checkPrivate(provider,handles){
+ const acl=new Contract(aclAddress,['function isAllowedForDecryption(bytes32) view returns(bool)'],provider)
+ requireMatch(handles.length>0&&handles.every(h=>isHexString(h,32)&&BigInt(h)!==0n))
+ const open=await Promise.all(handles.map(h=>acl.isAllowedForDecryption(h)))
+ requireMatch(!open.some(Boolean),'At least one receipt field is open to public decryption.')
+}
+
+export async function inspectPlay(hash,expected,source,manifest){
  requireMatch(isHexString(hash,32),'Enter a 66-character Sepolia transaction hash.')
  const provider=source||new JsonRpcProvider('https://ethereum-sepolia-rpc.publicnode.com',11155111,{batchMaxCount:1})
  try{
@@ -121,7 +129,8 @@ export async function inspectPlay(hash,expected,source,manifest,getInstance){
    else if(method==='pokerMove')result=await inspectPoker(provider,cup,move)
    if(!result)result={name:({enter:'Derby entry',settle:'Derby settlement',pokerJoin:'Poker seat',pokerMove:'Poker move',pokerTimeout:'Poker timeout',topUp:'Refill'})[method],description:'Contract call confirmed. This check covers the transaction only.'}
    requireMatch(result.name&&(!expected||expected===result.name),'This transaction belongs to a different game.')
-   const signed=getInstance&&result.handles?await publicOutcome(provider,result,getInstance):null
-   return {...result,block,hash,paymaster:move.paymaster,signed}
+   // Gas receipts are a separate claim and remain useful for direct calls.
+   if(expected&&result.handles)await checkPrivate(provider,result.handles)
+   return {name:result.name,description:result.description,block,hash,paymaster:move.paymaster}
  }finally{if(!source)provider.destroy()}
 }

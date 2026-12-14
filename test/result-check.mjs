@@ -1,9 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {AbiCoder,Interface,toBeHex} from 'ethers'
+import {Interface,toBeHex} from 'ethers'
 import {expectedReturn,receiptChecks,checkPoker} from '../src/result-check.js'
-import {verifyTrace,inspectPlay} from '../src/execution.js'
-import {describeOutcome,publicOutcome,checkSignatures} from '../src/public-outcome.js'
+import {verifyTrace,inspectPlay,checkPrivate} from '../src/execution.js'
 
 test('all 64 reel outcomes and tampered payouts',()=>{
  for(let a=0;a<4;a++)for(let b=0;b<4;b++)for(let c=0;c<4;c++){
@@ -58,20 +57,22 @@ test('a draw must feed the recorded payout and balance from the correct executor
  assert.throws(()=>trace([{...logs[0],address:game},...logs.slice(1)]))
  assert.throws(()=>trace([logs[0],log('FheAdd',handle(1),handle(2),'0x01',handle(3)),logs[2]]))
 })
-test('private results never request public decryption, even with a partial grant',async()=>{
- const provider={call:async({data})=>handle(data.endsWith(handle(1).slice(2))?1:0)}
- assert.equal(await publicOutcome(provider,{name:'Craps',handles:[handle(1),handle(2)]},()=>assert.fail()),null)
- assert.equal(await checkSignatures(provider,[],handle(1),'0x01'),false)
- await assert.rejects(inspectPlay('0x123'),/transaction hash/)
+test('private checks use read-only ACL calls on every field and reject mixed visibility',async()=>{
+ const queries=[]
+ const acl=new Interface(['function isAllowedForDecryption(bytes32) view returns(bool)'])
+ const provider={call:async({to,data})=>{
+   assert.equal(to,'0xf0Ffdc93b7E186bC2f8CB3dAA75D86d1930A433D')
+   const h=acl.decodeFunctionData('isAllowedForDecryption',data)[0]
+   queries.push(h)
+   return handle(h===handle(3)?1:0)
+ }}
+ await checkPrivate(provider,[handle(1),handle(2)])
+ assert.deepEqual(queries,[handle(1),handle(2)])
+ await assert.rejects(checkPrivate(provider,[handle(1),handle(3)]),/public decryption/)
+ await assert.rejects(checkPrivate(provider,[handle(0)]))
+ await assert.rejects(checkPrivate(provider,[]))
 })
-test('only canonical game results with a valid signature are displayed',async()=>{
- const encoded=AbiCoder.defaultAbiCoder().encode(['uint8','uint8'],[4,3])
- const sdk=()=>({publicDecrypt:async()=>({abiEncodedClearValues:encoded,decryptionProof:'0x01'+'11'.repeat(65)})})
- const play={name:'Craps',handles:[handle(1),handle(2)]}
- const node=pass=>({call:async({to})=>handle(pass||to.toLowerCase().startsWith('0xf0ff')?1:0)})
- assert.equal(await publicOutcome(node(true),play,sdk),'Dice 4 + 3 = 7')
- await assert.rejects(publicOutcome(node(false),play,sdk),/signature/)
- assert.throws(()=>describeOutcome('Craps',[1,7]))
- assert.throws(()=>describeOutcome('Slots',[0,3]))
- assert.throws(()=>describeOutcome('Cipher Poker',[3]))
+test('refuse a missing hash or wrong network before inspecting a game',async()=>{
+ await assert.rejects(inspectPlay('0x123'),/transaction hash/)
+ await assert.rejects(inspectPlay(handle(1),'Slots',{getNetwork:async()=>({chainId:1n})},{}),/Sepolia/)
 })
