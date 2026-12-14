@@ -112,25 +112,38 @@ export async function checkPrivate(provider,handles){
  requireMatch(!open.some(Boolean),'At least one receipt field is open to public decryption.')
 }
 
-export async function inspectPlay(hash,expected,source,manifest){
+// Retry an unavailable archive with a fresh provider. Never mix reads from
+// two nodes in one trace or retry a failed receipt, ACL or bytecode check.
+export async function readArchive(read){
+ const urls=['https://sepolia.gateway.tenderly.co','https://ethereum-sepolia-rpc.publicnode.com']
+ for(const url of urls){
+   const provider=new JsonRpcProvider(url,11155111,{batchMaxCount:1})
+   try{return await read(provider)}
+   catch(e){
+     const unavailable=['SERVER_ERROR','NETWORK_ERROR','TIMEOUT'].includes(e.code)||
+       (e.code&&/historical state|missing trie node|archive requests|state not available/i.test(e.message))
+     if(!unavailable||url===urls.at(-1))throw e
+   }finally{provider.destroy()}
+ }
+}
+
+export async function inspectPlay(hash,expected,provider,manifest){
  requireMatch(isHexString(hash,32),'Enter a 66-character Sepolia transaction hash.')
- const provider=source||new JsonRpcProvider('https://ethereum-sepolia-rpc.publicnode.com',11155111,{batchMaxCount:1})
- try{
-   const m=manifest||await (await fetch('/miragecup.json',{cache:'no-store'})).json()
-   requireMatch((await provider.getNetwork()).chainId===11155111n,'Use Ethereum Sepolia.')
-   const cup=new Contract(m.address,m.abi,provider)
-   const move=await mined(provider,cup,hash.toLowerCase())
-   const block=move.receipt.blockNumber
-   const code=await provider.getCode(cup.target,block)
-   requireMatch(code!=='0x'&&keccak256(code)===keccak256(m.deployedBytecode),'Unexpected game bytecode.')
-   const method=move.call.name
-   let result
-   if(method==='spin'||method==='quick')result=await inspectDraw(cup,move)
-   else if(method==='pokerMove')result=await inspectPoker(provider,cup,move)
-   if(!result)result={name:({enter:'Derby entry',settle:'Derby settlement',pokerJoin:'Poker seat',pokerMove:'Poker move',pokerTimeout:'Poker timeout',topUp:'Refill'})[method],description:'Contract call confirmed. This check covers the transaction only.'}
-   requireMatch(result.name&&(!expected||expected===result.name),'This transaction belongs to a different game.')
-   // Gas receipts are a separate claim and remain useful for direct calls.
-   if(expected&&result.handles)await checkPrivate(provider,result.handles)
-   return {name:result.name,description:result.description,block,hash,paymaster:move.paymaster}
- }finally{if(!source)provider.destroy()}
+ const m=manifest||await (await fetch('/miragecup.json',{cache:'no-store'})).json()
+ if(!provider)return readArchive(rpc=>inspectPlay(hash,expected,rpc,m))
+ requireMatch((await provider.getNetwork()).chainId===11155111n,'Use Ethereum Sepolia.')
+ const cup=new Contract(m.address,m.abi,provider)
+ const move=await mined(provider,cup,hash.toLowerCase())
+ const block=move.receipt.blockNumber
+ const code=await provider.getCode(cup.target,block)
+ requireMatch(code!=='0x'&&keccak256(code)===keccak256(m.deployedBytecode),'Unexpected game bytecode.')
+ const method=move.call.name
+ let result
+ if(method==='spin'||method==='quick')result=await inspectDraw(cup,move)
+ else if(method==='pokerMove')result=await inspectPoker(provider,cup,move)
+ if(!result)result={name:({enter:'Derby entry',settle:'Derby settlement',pokerJoin:'Poker seat',pokerMove:'Poker move',pokerTimeout:'Poker timeout',topUp:'Refill'})[method],description:'Contract call confirmed. This check covers the transaction only.'}
+ requireMatch(result.name&&(!expected||expected===result.name),'This transaction belongs to a different game.')
+ // Gas receipts are a separate claim and remain useful for direct calls.
+ if(expected&&result.handles)await checkPrivate(provider,result.handles)
+ return {name:result.name,description:result.description,block,hash,paymaster:move.paymaster}
 }

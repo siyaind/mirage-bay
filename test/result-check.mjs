@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Interface,toBeHex} from 'ethers'
 import {expectedReturn,receiptChecks,checkPoker} from '../src/result-check.js'
-import {verifyTrace,inspectPlay,checkPrivate} from '../src/execution.js'
+import {verifyTrace,inspectPlay,checkPrivate,readArchive} from '../src/execution.js'
 
 test('all 64 reel outcomes and tampered payouts',()=>{
  for(let a=0;a<4;a++)for(let b=0;b<4;b++)for(let c=0;c<4;c++){
@@ -75,4 +75,23 @@ test('private checks use read-only ACL calls on every field and reject mixed vis
 test('refuse a missing hash or wrong network before inspecting a game',async()=>{
  await assert.rejects(inspectPlay('0x123'),/transaction hash/)
  await assert.rejects(inspectPlay(handle(1),'Slots',{getNetwork:async()=>({chainId:1n})},{}),/Sepolia/)
+})
+
+test('archive fallback retries only RPC outages and never accepts a failed privacy check',async()=>{
+ const calls=[]
+ const unavailable=Object.assign(Error('historical state unavailable'),{code:'UNKNOWN_ERROR'})
+ assert.equal(await readArchive(async provider=>{
+   calls.push(provider)
+   if(calls.length===1)throw unavailable
+   return true
+ }),true)
+ assert.equal(calls.length,2)
+ assert.notEqual(calls[0],calls[1])
+ assert.ok(calls.every(p=>p.destroyed))
+ let attempts=0
+ await assert.rejects(readArchive(async()=>{attempts++;throw Error('public decryption')}),/public decryption/)
+ assert.equal(attempts,1)
+ attempts=0
+ await assert.rejects(readArchive(async()=>{attempts++;throw unavailable}),/historical state/)
+ assert.equal(attempts,2)
 })
