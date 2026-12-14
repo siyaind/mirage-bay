@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Interface, solidityPacked} from 'ethers'
-import {verifySponsoredReceipt as verify} from '../src/sponsored-receipt.js'
+import {verifySponsoredReceipt as verify,sponsoredGameCalls} from '../src/sponsored-receipt.js'
 
 const account='0x'+'11'.repeat(20),target='0x'+'22'.repeat(20),paymaster='0x'+'33'.repeat(20)
 const beneficiary='0x'+'44'.repeat(20),bundler='0x'+'55'.repeat(20)
@@ -87,4 +87,14 @@ test('a successful outer transaction alone is insufficient',()=>{
       [{...log,transactionHash:blockHash}],[{...log,data:log.data+'00'}],[{...log,topics:[]}]]){
     assert.equal(verify({...f,receipt:{...f.receipt,logs}}),false)
   }
+})
+test('read-only sponsor inspection derives the wallet and excludes unrelated or batched moves',()=>{
+ for(const v of [7,8,9]){
+   const tx=bundle(v).transaction
+   assert.deepEqual(sponsoredGameCalls(tx,target),[{account,data}])
+   assert.deepEqual(sponsoredGameCalls(tx,beneficiary),[])
+ }
+ const many=bundle(8,{op:{3:batch([target,0,data],[target,0,data])}}).transaction
+ assert.deepEqual(sponsoredGameCalls(many,target),[])
+ assert.deepEqual(sponsoredGameCalls(direct().transaction,target),[])
 })

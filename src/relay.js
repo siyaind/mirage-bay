@@ -1,5 +1,6 @@
-// This module only runs in the browser, after an explicit wallet connection.
+// Spectator checks are read-only. Gameplay needs an explicit wallet connection.
 // No pick, chip amount, clear result or re-encryption key goes to the game server.
+import {inspectPlay as inspect} from './execution.js'
 import records from './records.cjs'
 import {verifySponsoredReceipt} from './sponsored-receipt.js'
 import {BrowserProvider, JsonRpcProvider, Contract, ContractFactory, getAddress, hexlify,
@@ -87,7 +88,7 @@ export default async function chain({address,provider:wallet,sponsor,native,requ
   if(!response.ok)issue('The Mirage Cup contract details could not be loaded.')
   const manifest=await response.json()
   const key='mirage.cup.'+CHAIN+'.'+keccak256(manifest.bytecode)
-  let contract,permit,view,locked=false,confirmedBlock=0,closed=false
+  let contract,permit,view,lastReceipt,locked=false,confirmedBlock=0,closed=false
   function guard(){if(closed)issue('Wallet disconnected. Reconnect to play.')}
   function endSession(){sponsor?.end?.();permit=null;view=null}
   // Reopen a previously revealed receipt only for the same wallet service
@@ -204,6 +205,9 @@ export default async function chain({address,provider:wallet,sponsor,native,requ
           if(!await checkOperation(receipt,data,hash))issue('Unverified operation.')
         }else if(receipt.hash.toLowerCase()!==hash.toLowerCase()||getAddress(receipt.from)!==account||
             getAddress(receipt.to)!==target)issue('Unexpected receipt.')
+        // Successful submission is distinct from proof of a paymaster.
+        lastReceipt={hash:receipt.hash,paymaster:sponsored&&receipt.to!==target}
+        if(sponsored&&!lastReceipt.paymaster)endSession()
         confirmedBlock=Math.max(confirmedBlock,receipt.blockNumber)
         return receipt.hash
       }catch{
@@ -313,6 +317,7 @@ export default async function chain({address,provider:wallet,sponsor,native,requ
     get address(){return contract?.target||''},
     account,deploy,read,decrypt,verify,sponsored,requiresSponsor,disconnect,endSession,visibleView,
     hide(){view=null},
+    lastReceipt:()=>lastReceipt,
     sessionInfo:()=>sponsor?.info?.()||null,
     beginSession(){
       guard()
@@ -357,4 +362,8 @@ export async function verifyPublicRecord(record,readProvider){
     if(e?.code==='CALL_EXCEPTION')return false
     report(e)
   }finally{if(!readProvider)provider.destroy()}
+}
+
+export function inspectPlay(hash,expected){
+  return inspect(hash,expected,null,null,expected?()=>fhe(()=>{}):null)
 }

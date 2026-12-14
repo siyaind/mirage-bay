@@ -1,0 +1,9 @@
+export const examples={
+  "Slots": "0x948d3ec6bb839668052cdadeffa305afbceca2e1c148cf4dd0c6388bcb474111",
+  "Roulette": "0xfe418536fa0a858bfaa9030d74a68de0d69cc1fa8b791f53739ae68375d5b4ff",
+  "Blackjack": "0xff98681e89c3ba0b1b2a5bf6c06f93d2e2c1ba1d44b483f478cfbd803b19b807",
+  "Craps": "0xef0614a92419d7e18d4b6c3cc69930f356811702b0e451d9ec96498268dce04f",
+  "Baccarat": "0x9549f08d9274cb05b153d3d21d01ee849ca2d9710dcbd10467ad65a3202763bb",
+  "Cipher Poker": "0x0bcfbfc99d867b257d383d06304f4f74c0da8c2e953ff74f2fe039591802f33f"
+}
+export const dealHash="0xf063b92cd14b86b36bf1a6a2f64b391c168a7e03a4318070e535516c4fc6c27d"

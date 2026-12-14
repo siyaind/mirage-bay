@@ -4,6 +4,8 @@ Explore the 3D resort as a guest, verify a signed race result or connect a Privy
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
+The encrypted chips are **internal test points**. There is no ERC-7984 token implementation or transferable asset. The game does not require a token approval.
+
 ## Play on Sepolia
 
 1. **Choose a game.** Press **G** or tap the games menu. Select the footprints to walk to a game or its illustration to open it. Near a table, press **E** or tap the prompt. The map and lounge open the same games.
@@ -73,6 +75,12 @@ After closing, anyone can settle a ticket. The contract credits the ticket owner
 The [Sepolia playtest](fhe/README.md#sepolia-playtest-on-13-december-2026) records confirmed transactions for all seven games using dedicated test wallets. These transactions predate the sponsored Privy flow.
 
 Open the [Proof Center](http://localhost:3000/?play=cup&game=proof) in a fresh tab without connecting a wallet. Choose **Verify** to check the [signed receipt](src/sepolia-race.json) for round 9984228 against Sepolia. Select a different horse and verify again. The signature stays fixed, so only the actual winner should pass. A build with a different contract address omits this example.
+
+**More games** checks six recorded Sepolia plays without a wallet. For Slots and the four quick games the browser verifies the mined call and deployed code, reads the ciphertext handles at that block and traces Zama executor events from the random draws through the payout and balance update. The Cipher Poker example links the deal to the two stored cards, then checks that both cards feed both encrypted showdown results and payouts. After decryption, the browser also recomputes the latest private spin and quick-table payouts. Poker checks for inconsistent rank, seat, outcome or payout combinations without reading the rival card.
+
+**Gas receipt** accepts a Mirage Bay Sepolia transaction hash, including your most recent play during a connected session. A verified ERC-4337 operation with a paymaster is distinguished from a direct transaction. For a sponsored request that returns a direct receipt, the game ends the play session and flags the direct payment. The application never retries with a paid submission. Unsupported bundles, including multiple game calls, may be inconclusive. A paymaster check verifies sponsorship onchain and cannot identify the wallet UI used to submit it.
+
+**Limits.** These read-only checks rely on the Sepolia RPC for historical blocks, logs and state. They verify encrypted computation dependencies. They do not independently certify random entropy or expose private outcomes. If the necessary output handles already allow public decryption, the example checker also requests and verifies a Zama signature on the result. The checker never changes a permission. The Derby winner is public by design after settlement. All other games default to private. Run `node test/relay/check-games.mjs` to reproduce the six example checks and verify acceptance and rejection of Zama signatures.
 
 To verify a new race, use your own ticket.
 

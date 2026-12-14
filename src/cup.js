@@ -51,7 +51,7 @@ const stakes=[10,25,50,100,250,500]
 const entryBuffer=45
 const explorer='https://sepolia.etherscan.io/'
 const shortLink=(href,txt)=>`<a href="${explorer}${href}" target="_blank" rel="noopener noreferrer">${txt}${icon(ExternalLink)}</a>`
-const txLink=h=>/^0x[0-9a-f]{64}$/i.test(h)?shortLink('tx/'+h,'Transaction'):''
+const txLink=(h,title='Transaction')=>/^0x[0-9a-f]{64}$/i.test(h)?shortLink('tx/'+h,title):''
 const contractLink=a=>/^0x[0-9a-f]{40}$/i.test(a)?shortLink('address/'+a,'Contract '+trim(a)):''
 const unpad=s=>String(s).padStart(2,'0')
 const extras={poker:renderPoker,proof:renderProof,tables:renderTables}
@@ -215,7 +215,9 @@ export default function mount(root,api){
     sessionButton.hidden=!info?.active
     sessionButton.disabled=!!busy
     sessionButton.textContent=lastSession
-    $('.mc-links').innerHTML=mock?'':[txLink(tx),contractLink(service?.address)].filter(Boolean).join('')
+    const last=service?.lastReceipt?.()
+    const title=last?.hash===tx?(last.paymaster?'Sponsored tx':'Direct tx'):'Transaction'
+    $('.mc-links').innerHTML=mock?'':[txLink(tx,title),contractLink(service?.address)].filter(Boolean).join('')
     $('.mc-receipt [data-fn="read"]').hidden=!service?.address
     $('.mc-info .mc-handle').textContent=!mock&&canView()?'Encrypted balance handle '+state.balance:''
     $('.mc-info .mc-proof').hidden=mock||!plain?.proof
@@ -247,12 +249,12 @@ export default function mount(root,api){
       slots:'Your spin runs on Zama. Only you can reveal the reels and payout.',
       poker:'Challenge another player. Keep your card private and choose your move before the clock expires.',
       tables:'Choose a table, a stake and a side. Reveal each result in your wallet.',
-      proof:'Inspect game records and check a Derby result. Your private ticket stays out of the public proof.'
+      proof:'Check a winner, trace encrypted results or verify who paid gas. No wallet needed.'
     }[tab]
     if(!service.address)return reviewed?'Deploy a new game contract on Sepolia? You will pay test gas. Review the transaction in your wallet.':'No game contract is configured. Deploy your own copy on the Sepolia testnet to play.'
     if(readOnly())return 'Read-only wallet. Sign in by email with an eligible Privy embedded wallet to play with sponsored gas.'
     if(!state)return local()?'Refresh to load your local balance.':'Read your encrypted wallet to play.'
-    if(tab==='proof')return local()?'Review local contract records. Simulation data has no network signatures.':'Check the public result and inspect your encrypted records. Only you can reveal your private chips here.'
+    if(tab==='proof')return local()?'Review local contract records. Simulation data has no network signatures.':'Verify a result or inspect your gas receipt. Only you can reveal your private chips here.'
     if(action==='enable')return 'Play all seven games without confirming each move. Approve up to 20 moves for 30 minutes. No ETH needed.'
     if(tab==='tables'){
       if(state.quick&&!plain?.quick)return 'Your result is ready. Reveal it to check the payout.'
@@ -328,7 +330,7 @@ export default function mount(root,api){
     }
     const time=now()
     if(id==='poker')pokerSecond=Math.floor(time/1000)
-    extras[id](host,{state,plain,busy,service,run,local:local(),now:time,tx,saveProof,stake,initial:api.initial,
+    extras[id](host,{state,plain,busy,service,run,local:local(),now:time,tx:tx||service?.lastReceipt?.()?.hash,saveProof,stake,initial:api.initial,
       canPlay:canPlay(),onTable:id=>api.tab?.(id)})
   }
   function update(animate=false){
@@ -522,6 +524,9 @@ export default function mount(root,api){
           else return
           if(destroyed)return
           confirmed=true;tx=hash
+          if(service.sponsored&&service.lastReceipt?.()?.paymaster===false){
+            error='Direct transaction confirmed. No paymaster detected. Session stopped. Check Gas receipt before playing again.'
+          }
           // A check or bet moves the clock without changing either card.
           // Keep a card the player chose to view until the receipt changes.
           if(!action.startsWith('pokerMove')){plain=null;state=null}

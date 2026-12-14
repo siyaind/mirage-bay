@@ -108,3 +108,19 @@ export function verifySponsoredReceipt(input){
     return false
   }
 }
+
+// A read-only inspector must derive the call from the mined transaction,
+// not trust a success label supplied by a wallet, query string or receipt file.
+export function sponsoredGameCalls(tx,target){
+  if(!entries.has(tx.to?.toLowerCase()))return []
+  const {ops}=entry.decodeFunctionData('handleOps',tx.data)
+  return Array.from(ops).flatMap(op=>{
+    try{
+      const bytes=op.callData.startsWith('0x8dd7712f')?'0x'+op.callData.slice(10):op.callData
+      const fn=wallet.parseTransaction({data:bytes})
+      const calls=fn.name==='execute'?[fn.args]:fn.args[0]
+      if(calls.length!==1||!same(calls[0][0],target)||calls[0][1]!==0n)return []
+      return [{account:op.sender,data:calls[0][2]}]
+    }catch{return []}
+  })
+}

@@ -123,7 +123,9 @@ test('sponsor-only play gates every send, rejects substituted calldata and inval
   await assert.rejects(service.quick(0,0,50),/Enable gasless/)
   service.beginSession()
   await service.pokerJoin()
-  assert.equal(service.sessionInfo().active,true)
+  assert.equal(service.sessionInfo().active,false,'A direct transaction is not sponsored')
+  assert.equal(service.lastReceipt().paymaster,false)
+  service.beginSession()
   s.transaction={input:abi.encodeFunctionData('pokerJoin')}
   await assert.rejects(service.topUp(),/could not be confirmed/)
   assert.equal(service.sessionInfo().active,false)

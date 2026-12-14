@@ -43,6 +43,17 @@ with sync_playwright() as play:
             imported = page.locator("[data-import-report]")
             expect(imported).to_contain_text("Verified")
             expect(imported).to_contain_text(str(sample["round"]))
+            page.locator('[data-proof-action="audit"]').click()
+            panel = page.locator("[data-inspect-result]")
+            for game in ("Slots", "Cipher Poker"):
+                page.locator("[data-inspect-game]").select_option(game)
+                page.locator('[data-proof-action="check"]').click()
+                expect(panel).to_contain_text(game + " · Encrypted execution verified")
+                assert page.locator(".play-body").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            page.locator('[data-proof-action="gas"]').click()
+            page.locator("[data-inspect-hash]").fill("0x948d3ec6bb839668052cdadeffa305afbceca2e1c148cf4dd0c6388bcb474111")
+            page.locator('[data-proof-action="check"]').click()
+            expect(panel).to_contain_text("sender paid gas")
             assert not errors, errors
             print(width, "verified real Sepolia receipt, rejected false winner, checked JSON import")
             page.close()

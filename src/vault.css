@@ -50,7 +50,7 @@
 .vc-trust strong,.vc-trust small{display:block}
 .vc-trust strong{font-size:14px;font-weight:610}
 .vc-trust small{color:#c9bfd8;font-size:12.5px}
-.vc-verdict{border:1px solid #ffda8a36;border-radius:13px;background:#130f2770;padding:13px 15px;margin:14px 0 0}
+.vc-verdict,.vc-inspect{border:1px solid #ffda8a36;border-radius:13px;background:#130f2770;padding:13px 15px;margin:14px 0 0}
 .vc-verdict .vc-turn b svg{width:17px;height:17px}
 .vc-verify,.vc-verdict>.vc-btn{margin-top:10px}
 .vc-verify select{border-radius:10px;color:#fff;font:500 14px Outfit,sans-serif;border:1px solid #ffffff38;background:#282038;min-width:0;flex:1;padding:9px}
@@ -65,3 +65,17 @@
 @container(max-width:820px){.vc-variants button{flex-direction:column;font-size:12px}.vc-felt{gap:10%}.vc-top strong{font-size:18px}.vc-draw{gap:15px}.vc-seal{height:48px;width:48px;flex:none}.vc-seal svg{width:24px;height:24px}.vc-turn b{font-size:15px}}
 @container(max-width:360px){.vc-felt{gap:7%}.vc-draw{min-height:119px}.vc-variants button{font-size:11px}.vc-top span,.vc-draw small,.vc-draw span{font-size:11px}.vc-top strong{font-size:17px}.vc-verify{gap:6px}.vc-verdict{padding:11px}.mc .vc-btn{padding:8px 10px;font-size:13px}.vc-draw strong{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.vc-face{animation:none}}
+
+/* Public proofs, encrypted execution and gas receipts use separate checks. */
+.vc-switch{display:flex;gap:3px;background:#120e23;padding:4px;border-radius:13px;margin-top:12px}
+.mc .vc-switch button{padding:8px 3px;flex:1;font-size:14px;color:#cfc4de;border-radius:9px;line-height:1.2}
+.mc .vc-switch button[aria-pressed=true]{background:#413252;color:#ffdb96}
+.mc .vc-switch button:focus-visible,.mc .vc-verify input:focus-visible{outline:2px solid var(--mc-teal)}
+.vc-verify input{min-width:0;flex:1;background:#282038;border:1px solid #ffffff38;color:#fff;font:500 14px Outfit,sans-serif;border-radius:10px;padding:10px}
+.mc [data-inspect-result]{line-height:1.45;overflow-wrap:anywhere}
+.mc [data-explorer]{font-size:13px;color:var(--mc-teal);margin-top:8px}
+.mc [data-mine] h4,.mc [data-mine] p{margin:6px 0}
+.mc [data-mine]{font-size:14px;margin-top:10px}
+.mc .vc-proof [hidden]{display:none!important}
+@container(max-width:420px){.mc .vc-switch button{font-size:12px}}
+.mc .vc-paid{color:var(--mc-yellow)}

@@ -1,8 +1,9 @@
+import {proofPanel,enablePanel} from './proof-panel.js'
 import {createElement,LockKeyhole,FileCheck2,ShieldCheck,Eye,ChevronDown,Download,Check,X,Upload} from 'lucide'
 const icon=x=>createElement(x).outerHTML
 const names=['Ruby Rush','Blue Comet','Gold Dust','Jade Moon']
 const handle=h=>/^0x[a-f0-9]{64}$/i.test(h||'')
-export function renderProof(host,{state:s,plain,service,busy,local,saveProof}){
+export function renderProof(host,{state:s,plain,service,busy,local,saveProof,tx}){
  const unlocked=s?.ticket?.settled&&plain?.verified&&Number.isInteger(plain.winner)
  const pending=s?.ticket&&!s.ticket.settled
  const poolCount=s?.pools?.filter(handle).length||0
@@ -22,6 +23,8 @@ export function renderProof(host,{state:s,plain,service,busy,local,saveProof}){
     <div>${icon(ShieldCheck)}<div><strong>${poolCount?poolCount+' pool handles':'Pool totals'} · Contract only</strong><small>Only the contract can use the four sums.</small></div></div>
     <div>${icon(Eye)}<div><strong>Public after settlement</strong><small>The winning horse and its signed result</small></div></div>
    </div>
+   ${local?'':proofPanel({state:s,plain,tx})}
+   <div data-race>
    <section class="vc-verdict">
       <div class="vc-turn"><b>${icon(FileCheck2)} ${unlocked?(local?'Mock signatures checked':'KMS signatures checked') :sample?'Verify Sepolia race #'+sample.round:'Check a winner'}</b></div>
       <p class="vc-hint">${unlocked?`${names[claim]} won. Try another horse with the same proof to see if the contract accepts it.`:sample?'Check this race without a wallet. Try a different horse with the same signed proof.':pending?'The winner is sealed. Settle your Derby ticket after the clock runs out.':s?.ticket?.settled?'Reveal the winner to verify the signature against the stored draw.':'Enter Midnight Derby and settle your ticket to test a winning claim here.'}</p>
@@ -34,12 +37,14 @@ export function renderProof(host,{state:s,plain,service,busy,local,saveProof}){
    ${local?'':`<button class="vc-export" data-proof-action="import" ${busy?'disabled':''}>${icon(Upload)} Check a saved Sepolia proof without signing in</button>
     <input type="file" accept=".json,application/json" data-proof-file hidden>
     <div role="status" class="vc-verification" data-import-report hidden></div>`}
+   </div>
    ${records.length?`<details class="vc-handles"><summary>Inspect ${records.length} ciphertext handles ${icon(ChevronDown)}</summary>
       ${records.map(([k,h])=>`<div><b>${k}</b><code>${h}</code></div>`).join('')}
    </details>`:''}
-   <p class="vc-foot">${local?'Hardhat uses test keys. Local inputs are visible to the simulator.':'This read-only check ties the winner to this round’s handle. It does not verify replay motion or disclose other tickets.'}</p>
+   <p class="vc-foot" data-race-foot>${local?'Hardhat uses test keys. Local inputs are visible to the simulator.':'This read-only check ties the winner to this round’s handle. It does not verify replay motion or disclose other tickets.'}</p>
  </div>`
  if(!local){
+   enablePanel(host)
    const input=host.querySelector('[data-proof-file]'),report=host.querySelector('[data-import-report]')
    const load=host.querySelector('[data-proof-action="import"]')
    load.onclick=()=>input.click()
@@ -64,7 +69,7 @@ export function renderProof(host,{state:s,plain,service,busy,local,saveProof}){
    }
  }
  if(!unlocked&&!sample)return
- const picker=host.querySelector('[data-claim]'),verdict=host.querySelector('.vc-verification')
+ const picker=host.querySelector('[data-claim]'),verdict=host.querySelector('[data-race] .vc-verification')
  picker.onchange=()=>verdict.hidden=true
  const verify=host.querySelector('[data-proof-action="verify"]')
  verify.onclick=async e=>{
